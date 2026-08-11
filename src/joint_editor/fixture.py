@@ -1,18 +1,24 @@
-"""The Fixture: the non-code input to a Run.
+"""The Fixture: the complete non-code input to a Run.
 
-This is the minimal slice issue 01 needs — two beams, Role Bindings, and joint
-parameters. The full schema (COMPAS `Data` parameters, editability reporting,
-a published JSON schema) is issue 02.
+Beam centrelines and cross-sections, the Role Bindings, and the joint's
+remaining constructor parameter values - declarative and serializable, never
+Python (ADR-0011). A parameter that is COMPAS `Data` is held serialized; see
+`joint_editor.params` for which parameters that is possible for. Also carries
+the Fixture's stored class choice, for modules with several `Joint`
+subclasses (ADR-0011, `joint_editor.loader`).
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, Optional, Union
 
+from compas.data import DataDecoder, DataEncoder
 from compas.geometry import Line, Point
+
+from .schema import FIXTURE_SCHEMA_FILENAME, publish_fixture_schema
 
 
 @dataclass(frozen=True)
@@ -32,6 +38,13 @@ class BeamSpec:
             height=float(data["height"]),
         )
 
+    def to_dict(self) -> dict:
+        return {
+            "centerline": [list(self.centerline.start), list(self.centerline.end)],
+            "width": self.width,
+            "height": self.height,
+        }
+
 
 @dataclass(frozen=True)
 class Fixture:
@@ -39,12 +52,14 @@ class Fixture:
 
     `role_bindings` maps a joint's constructor parameter name (e.g. `main_beam`)
     to an index into `beams`. `params` holds the joint's remaining constructor
-    parameter values.
+    parameter values. `joint_class` is the Fixture's stored choice of which
+    `Joint` subclass to run, when its module defines several.
     """
 
     beams: tuple[BeamSpec, ...]
     role_bindings: dict[str, int]
     params: dict[str, Any] = field(default_factory=dict)
+    joint_class: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: dict) -> "Fixture":
@@ -52,8 +67,35 @@ class Fixture:
             beams=tuple(BeamSpec.from_dict(b) for b in data["beams"]),
             role_bindings=dict(data["role_bindings"]),
             params=dict(data.get("params", {})),
+            joint_class=data.get("joint_class"),
         )
 
     @classmethod
     def from_json(cls, path: Union[str, Path]) -> "Fixture":
-        return cls.from_dict(json.loads(Path(path).read_text()))
+        # DataDecoder reconstructs any COMPAS `Data` values serialized in `params`;
+        # plain JSON values pass through unchanged.
+        return cls.from_dict(json.loads(Path(path).read_text(), cls=DataDecoder))
+
+    def to_dict(self) -> dict:
+        data: dict = {
+            "beams": [beam.to_dict() for beam in self.beams],
+            "role_bindings": dict(self.role_bindings),
+            "params": dict(self.params),
+        }
+        if self.joint_class is not None:
+            data["joint_class"] = self.joint_class
+        return data
+
+    def to_json(self, path: Union[str, Path]) -> None:
+        """Writes this Fixture to `path`, alongside a freshly published JSON
+        Schema, and references it via `$schema` for editor completion."""
+        path = Path(path)
+        publish_fixture_schema(path.parent)
+        data = {"$schema": f"./{FIXTURE_SCHEMA_FILENAME}", **self.to_dict()}
+        # DataEncoder serializes any COMPAS `Data` values in `params`; plain
+        # JSON values pass through unchanged.
+        path.write_text(json.dumps(data, cls=DataEncoder, indent=2) + "\n")
+
+    def with_joint_class(self, name: str) -> "Fixture":
+        """A copy of this Fixture with its class choice stored, so it survives the session."""
+        return replace(self, joint_class=name)

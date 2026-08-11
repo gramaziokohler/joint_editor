@@ -12,7 +12,7 @@ from compas_timber.elements import Beam
 from compas_timber.model import TimberModel
 
 from .fixture import Fixture
-from .loader import load_joint_class
+from .loader import select_joint_class
 from .result import BeamResult, RunResult
 
 
@@ -20,9 +20,12 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
     """Runs a Joint Module's class against a Fixture and returns its beams' geometry.
 
     Happy path only (issue 01): assumes the module loads and computes without
-    error. Failure classification is issue 03.
+    error. Failure classification is issue 03. Class selection follows
+    ADR-0011: the Fixture's stored `joint_class` disambiguates a module with
+    several `Joint` subclasses; `NoJointClassFound`/`AmbiguousJointClass`
+    (see `joint_editor.loader`) propagate to the caller uncaught.
     """
-    joint_class = load_joint_class(source, filename)
+    joint_class = select_joint_class(source, filename, preferred_name=fixture.joint_class)
 
     model = TimberModel()
     beams = [Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height) for spec in fixture.beams]

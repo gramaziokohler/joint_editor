@@ -1,8 +1,13 @@
+import dataclasses
+
+import pytest
 from compas.datastructures import Mesh
 from compas_brep import Brep
+from compas_timber.connections.butt_joint import CutPlaneSpec
 
+from joint_editor.loader import AmbiguousJointClass
 from joint_editor.run import run
-from tests.conftest import T_BUTT_JOINT_SOURCE, t_fixture
+from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE, T_BUTT_JOINT_SOURCE, t_fixture
 
 
 def _mesh_signature(mesh: Mesh):
@@ -78,3 +83,59 @@ class MyLButtJoint(LButtJoint):
     after = run(T_BUTT_JOINT_SOURCE, fixture)
 
     assert [_mesh_signature(b.mesh) for b in baseline.beams] == [_mesh_signature(b.mesh) for b in after.beams]
+
+
+def test_a_scalar_param_value_changes_the_resulting_geometry_with_no_module_edit():
+    fixture = t_fixture()
+    milled = dataclasses.replace(fixture, params={"mill_depth": 20.0, "force_pocket": True})
+
+    plain = run(T_BUTT_JOINT_SOURCE, fixture)
+    with_pocket = run(T_BUTT_JOINT_SOURCE, milled)
+
+    plain_main = next(b for b in plain.beams if b.role == "main_beam")
+    pocket_main = next(b for b in with_pocket.beams if b.role == "main_beam")
+
+    assert _mesh_signature(plain_main.mesh) != _mesh_signature(pocket_main.mesh)
+
+
+def test_a_compas_data_param_round_trips_through_the_fixture_and_affects_geometry(tmp_path):
+    fixture = t_fixture()
+    angled = dataclasses.replace(
+        fixture, params={"butt_plane_spec": CutPlaneSpec(ref_side_index=0, angle=20.0, offset=0.0)}
+    )
+
+    fixture_path = tmp_path / "fixture.json"
+    angled.to_json(fixture_path)
+    reloaded = angled.__class__.from_json(fixture_path)
+
+    reloaded_spec = reloaded.params["butt_plane_spec"]
+    assert isinstance(reloaded_spec, CutPlaneSpec)
+    assert reloaded_spec.angle == 20.0
+
+    plain = run(T_BUTT_JOINT_SOURCE, fixture)
+    from_reloaded_fixture = run(T_BUTT_JOINT_SOURCE, reloaded)
+
+    plain_main = next(b for b in plain.beams if b.role == "main_beam")
+    angled_main = next(b for b in from_reloaded_fixture.beams if b.role == "main_beam")
+
+    assert _mesh_signature(plain_main.mesh) != _mesh_signature(angled_main.mesh)
+
+
+def test_a_module_with_several_candidates_and_no_stored_choice_raises_ambiguous():
+    with pytest.raises(AmbiguousJointClass):
+        run(AMBIGUOUS_BUTT_JOINT_SOURCE, t_fixture())
+
+
+def test_a_stored_joint_class_choice_selects_among_several_candidates_and_persists():
+    fixture = t_fixture().with_joint_class("Second")
+
+    result = run(AMBIGUOUS_BUTT_JOINT_SOURCE, fixture)
+    baseline = run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    result_main = next(b for b in result.beams if b.role == "main_beam")
+    baseline_main = next(b for b in baseline.beams if b.role == "main_beam")
+
+    # `Second` hardcodes mill_depth/force_pocket, so its output differs from
+    # the plain joint - proof the stored choice actually picked `Second`.
+    assert _mesh_signature(result_main.mesh) != _mesh_signature(baseline_main.mesh)
+    assert fixture.joint_class == "Second"

@@ -1,6 +1,18 @@
 import pytest
 
-from joint_editor.loader import load_joint_class
+from joint_editor.loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
+
+_AMBIGUOUS_SOURCE = """
+from compas_timber.connections import Joint
+
+
+class First(Joint):
+    pass
+
+
+class Second(Joint):
+    pass
+"""
 
 
 def test_finds_the_single_joint_subclass_defined_in_the_module():
@@ -11,7 +23,20 @@ from compas_timber.connections import TButtJoint
 class MyJoint(TButtJoint):
     pass
 """
-    joint_class = load_joint_class(source, filename="my_joint.py")
+    joint_class = select_joint_class(source, filename="my_joint.py")
+
+    assert joint_class.__name__ == "MyJoint"
+
+
+def test_a_single_candidate_is_selected_with_no_prompt_even_with_no_preferred_name():
+    source = """
+from compas_timber.connections import TButtJoint
+
+
+class MyJoint(TButtJoint):
+    pass
+"""
+    joint_class = select_joint_class(source, filename="my_joint.py", preferred_name=None)
 
     assert joint_class.__name__ == "MyJoint"
 
@@ -26,30 +51,32 @@ from compas_timber.connections import TButtJoint
 class MyJoint(TButtJoint):
     pass
 """
-    joint_class = load_joint_class(source, filename="my_joint.py")
+    joint_class = select_joint_class(source, filename="my_joint.py")
 
     assert joint_class.__name__ != "TButtJoint"
 
 
-def test_a_module_with_no_joint_subclass_raises():
-    with pytest.raises(ValueError):
-        load_joint_class("x = 1\n", filename="empty.py")
+def test_a_module_with_no_joint_subclass_raises_no_joint_class_found():
+    with pytest.raises(NoJointClassFound):
+        select_joint_class("x = 1\n", filename="empty.py")
 
 
-def test_a_module_with_several_joint_subclasses_raises():
-    source = """
-from compas_timber.connections import Joint
+def test_a_module_with_several_joint_subclasses_and_no_stored_choice_raises_ambiguous():
+    with pytest.raises(AmbiguousJointClass) as excinfo:
+        select_joint_class(_AMBIGUOUS_SOURCE, filename="ambiguous.py")
+
+    assert excinfo.value.candidates == ("First", "Second")
 
 
-class First(Joint):
-    pass
+def test_a_stored_choice_selects_among_several_candidates():
+    joint_class = select_joint_class(_AMBIGUOUS_SOURCE, filename="ambiguous.py", preferred_name="Second")
+
+    assert joint_class.__name__ == "Second"
 
 
-class Second(Joint):
-    pass
-"""
-    with pytest.raises(ValueError):
-        load_joint_class(source, filename="ambiguous.py")
+def test_an_unrecognised_stored_choice_still_raises_ambiguous():
+    with pytest.raises(AmbiguousJointClass):
+        select_joint_class(_AMBIGUOUS_SOURCE, filename="ambiguous.py", preferred_name="Third")
 
 
 def test_two_runs_of_different_sources_do_not_see_each_others_definitions():
@@ -68,8 +95,8 @@ from compas_timber.connections import LButtJoint
 class Second(LButtJoint):
     pass
 """
-    first = load_joint_class(first_source, filename="a.py")
-    second = load_joint_class(second_source, filename="b.py")
+    first = select_joint_class(first_source, filename="a.py")
+    second = select_joint_class(second_source, filename="b.py")
 
     assert first.__name__ == "First"
     assert second.__name__ == "Second"

@@ -1,5 +1,9 @@
-from compas.geometry import Point
+import json
 
+from compas.geometry import Point
+from compas_timber.connections.butt_joint import CutPlaneSpec
+
+from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
 from tests.conftest import T_FIXTURE_DICT, t_fixture
 
 
@@ -27,3 +31,77 @@ def test_params_are_carried_through():
     fixture = t_fixture().__class__.from_dict(data)
 
     assert fixture.params == {"mill_depth": 10}
+
+
+def test_joint_class_defaults_to_none_when_absent():
+    fixture = t_fixture()
+
+    assert fixture.joint_class is None
+
+
+def test_joint_class_is_carried_through():
+    data = dict(T_FIXTURE_DICT, joint_class="MyJoint")
+    fixture = t_fixture().__class__.from_dict(data)
+
+    assert fixture.joint_class == "MyJoint"
+
+
+def test_with_joint_class_stores_the_choice_without_mutating_the_original():
+    fixture = t_fixture()
+
+    chosen = fixture.with_joint_class("MyJoint")
+
+    assert chosen.joint_class == "MyJoint"
+    assert fixture.joint_class is None
+
+
+def test_to_json_and_from_json_round_trip_beams_role_bindings_params_and_joint_class(tmp_path):
+    fixture = t_fixture().with_joint_class("MyJoint")
+    fixture = fixture.__class__(
+        beams=fixture.beams,
+        role_bindings=fixture.role_bindings,
+        params={"mill_depth": 10.0},
+        joint_class=fixture.joint_class,
+    )
+    path = tmp_path / "fixture.json"
+
+    fixture.to_json(path)
+    reloaded = fixture.__class__.from_json(path)
+
+    assert reloaded.beams == fixture.beams
+    assert reloaded.role_bindings == fixture.role_bindings
+    assert reloaded.params == fixture.params
+    assert reloaded.joint_class == fixture.joint_class
+
+
+def test_a_compas_data_param_round_trips_through_json(tmp_path):
+    spec = CutPlaneSpec(ref_side_index=0, angle=15.0, offset=5.0)
+    base = t_fixture()
+    fixture = base.__class__(
+        beams=base.beams,
+        role_bindings=base.role_bindings,
+        params={"butt_plane_spec": spec},
+    )
+    path = tmp_path / "fixture.json"
+
+    fixture.to_json(path)
+    reloaded = fixture.__class__.from_json(path)
+
+    reloaded_spec = reloaded.params["butt_plane_spec"]
+    assert isinstance(reloaded_spec, CutPlaneSpec)
+    assert reloaded_spec.ref_side_index == 0
+    assert reloaded_spec.angle == 15.0
+    assert reloaded_spec.offset == 5.0
+
+
+def test_to_json_publishes_the_fixture_schema_alongside_and_references_it(tmp_path):
+    fixture = t_fixture()
+    path = tmp_path / "fixture.json"
+
+    fixture.to_json(path)
+
+    schema_path = tmp_path / FIXTURE_SCHEMA_FILENAME
+    assert schema_path.exists()
+
+    written = json.loads(path.read_text())
+    assert written["$schema"] == f"./{FIXTURE_SCHEMA_FILENAME}"

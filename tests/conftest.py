@@ -18,6 +18,21 @@ class MyTButtJoint(TButtJoint):
     pass
 """
 
+# Two candidates with observably different behaviour, so a test can tell
+# which one a stored `joint_class` choice actually selected.
+AMBIGUOUS_BUTT_JOINT_SOURCE = """
+from compas_timber.connections import TButtJoint
+
+
+class First(TButtJoint):
+    pass
+
+
+class Second(TButtJoint):
+    def __init__(self, main_beam=None, cross_beam=None, **kwargs):
+        super().__init__(main_beam=main_beam, cross_beam=cross_beam, mill_depth=20.0, force_pocket=True, **kwargs)
+"""
+
 
 def t_fixture() -> Fixture:
     return Fixture.from_dict(T_FIXTURE_DICT)

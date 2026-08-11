@@ -1,0 +1,79 @@
+"""The published JSON Schema for a Fixture file.
+
+Written out beside a Fixture so the editor already open on it - the one a
+developer used to write the Joint Module - gives completion and validation
+for free, via the `$schema` key JSON tooling already understands.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Union
+
+FIXTURE_SCHEMA_FILENAME = "fixture.schema.json"
+
+FIXTURE_JSON_SCHEMA = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "title": "Joint Editor Fixture",
+    "description": "The non-code input to a Run: beam centrelines and cross-sections, Role Bindings, and joint constructor parameters.",
+    "type": "object",
+    "required": ["beams", "role_bindings"],
+    "additionalProperties": False,
+    "properties": {
+        "$schema": {"type": "string"},
+        "beams": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "object",
+                "required": ["centerline", "width", "height"],
+                "additionalProperties": False,
+                "properties": {
+                    "centerline": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                            "type": "array",
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "items": {"type": "number"},
+                        },
+                        "description": "[start, end] points, each [x, y, z].",
+                    },
+                    "width": {"type": "number", "exclusiveMinimum": 0},
+                    "height": {"type": "number", "exclusiveMinimum": 0},
+                },
+            },
+        },
+        "role_bindings": {
+            "type": "object",
+            "additionalProperties": {"type": "integer", "minimum": 0},
+            "description": "Maps a joint constructor parameter name to an index into `beams`.",
+        },
+        "params": {
+            "type": "object",
+            "description": (
+                "The joint's remaining constructor parameter values. A COMPAS `Data` value is held "
+                'serialized as {"dtype": ..., "data": ...}; a parameter that cannot be expressed this '
+                "way is left at its class default and is not settable here."
+            ),
+        },
+        "joint_class": {
+            "type": "string",
+            "description": "The name of the `Joint` subclass this Fixture runs, when the module defines several.",
+        },
+    },
+}
+
+
+def publish_fixture_schema(directory: Union[str, Path]) -> Path:
+    """Writes the Fixture JSON Schema into `directory`, returning its path.
+
+    Idempotent and cheap enough to call on every Run, so the schema next to a
+    Fixture never drifts from what this version of joint_editor accepts.
+    """
+    path = Path(directory) / FIXTURE_SCHEMA_FILENAME
+    path.write_text(json.dumps(FIXTURE_JSON_SCHEMA, indent=2) + "\n")
+    return path

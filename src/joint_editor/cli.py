@@ -9,8 +9,58 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from .fixture import Fixture
+from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
+from .params import joint_params
 from .run import run
 from .viewport import DEFAULT_HOST, DEFAULT_PORT, Viewport
+
+
+def _prompt_for_joint_class(candidates: Sequence[str]) -> str:
+    print("This module defines several Joint subclasses:")
+    for i, name in enumerate(candidates, start=1):
+        print(f"  {i}. {name}")
+    while True:
+        choice = input(f"Which one should this Fixture run? [1-{len(candidates)}]: ").strip()
+        if choice.isdigit() and 1 <= int(choice) <= len(candidates):
+            return candidates[int(choice) - 1]
+        print("Not a valid choice.")
+
+
+def _run(args: argparse.Namespace) -> int:
+    source = args.module.read_text()
+    fixture = Fixture.from_json(args.fixture)
+
+    try:
+        result = run(source, fixture, filename=str(args.module))
+    except AmbiguousJointClass as exc:
+        chosen = _prompt_for_joint_class(exc.candidates)
+        fixture = fixture.with_joint_class(chosen)
+        fixture.to_json(args.fixture)  # persists the choice across Runs
+        result = run(source, fixture, filename=str(args.module))
+    except NoJointClassFound as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    viewport = Viewport.connect(host=args.host, port=args.port)
+    viewport.push(result)
+    viewport.show()
+    return 0
+
+
+def _params(args: argparse.Namespace) -> int:
+    source = args.module.read_text()
+    fixture = Fixture.from_json(args.fixture)
+
+    try:
+        joint_class = select_joint_class(source, str(args.module), preferred_name=fixture.joint_class)
+    except (AmbiguousJointClass, NoJointClassFound) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    for spec in joint_params(joint_class, fixture.role_bindings.keys()):
+        status = "editable" if spec.editable else f"not editable, left at default ({spec.default!r})"
+        print(f"{spec.name}: {status}")
+    return 0
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -23,16 +73,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run_parser.add_argument("--host", default=DEFAULT_HOST)
     run_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
 
+    params_parser = subparsers.add_parser(
+        "params", help="Report the joint's constructor parameters and which are editable through the Fixture."
+    )
+    params_parser.add_argument("module", type=Path, help="Path to the Joint Module (.py file).")
+    params_parser.add_argument("fixture", type=Path, help="Path to the Fixture (.json file).")
+
     args = parser.parse_args(argv)
 
     if args.command == "run":
-        source = args.module.read_text()
-        fixture = Fixture.from_json(args.fixture)
-        result = run(source, fixture, filename=str(args.module))
-
-        viewport = Viewport.connect(host=args.host, port=args.port)
-        viewport.push(result)
-        viewport.show()
+        return _run(args)
+    if args.command == "params":
+        return _params(args)
 
     return 0
 
