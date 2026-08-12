@@ -27,7 +27,7 @@ from compas_timber.model import TimberModel
 
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
-from .result import BeamJoiningFailure, BeamResult, FeatureFailure, LoadFailure, RunResult, SyntaxFailure
+from .result import BeamJoiningFailure, BeamResult, FeatureFailure, LoadFailure, RefSideFrame, RunResult, SyntaxFailure
 
 
 def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
@@ -41,10 +41,25 @@ def _role_at(roles_by_index: dict[int, list[str]], index: int) -> Optional[str]:
     return ", ".join(sorted(roles_by_index.get(index, []))) or None
 
 
+def _ref_side_frames(beam: Beam) -> tuple[RefSideFrame, ...]:
+    """A beam's six BTLx reference sides, 1-indexed to match the BTLx
+    standard. A function of the beam's blank alone, so it holds regardless of
+    whether the Joint Module that produced `beam` ran successfully."""
+    return tuple(RefSideFrame(index=i + 1, frame=side) for i, side in enumerate(beam.ref_sides))
+
+
 def _stale_result(fixture: Fixture, failure: Union[SyntaxFailure, LoadFailure]) -> RunResult:
     roles_by_index = _roles_by_index(fixture)
     beams = tuple(
-        BeamResult(mesh=None, role=_role_at(roles_by_index, i), live=False) for i in range(len(fixture.beams))
+        BeamResult(
+            mesh=None,
+            role=_role_at(roles_by_index, i),
+            live=False,
+            ref_sides=_ref_side_frames(
+                Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height)
+            ),
+        )
+        for i, spec in enumerate(fixture.beams)
     )
     return RunResult(beams=beams, load_failure=failure)
 
@@ -95,7 +110,13 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
         errors.extend(FeatureFailure(message=error.message) for error in beam.debug_info)
 
         beam_results.append(
-            BeamResult(mesh=mesh, role=_role_at(roles_by_index, i), live=True, errors=tuple(errors))
+            BeamResult(
+                mesh=mesh,
+                role=_role_at(roles_by_index, i),
+                live=True,
+                errors=tuple(errors),
+                ref_sides=_ref_side_frames(beam),
+            )
         )
 
     return RunResult(beams=tuple(beam_results))

@@ -46,6 +46,8 @@ def _run(args: argparse.Namespace) -> int:
 
     viewport = Viewport.connect(host=args.host, port=args.port)
     viewport.push(result)
+    if args.hide_ref_sides:
+        viewport.hide_ref_sides()
     viewport.show()
     return 0
 
@@ -87,6 +89,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run_parser.add_argument("fixture", type=Path, help="Path to the Fixture (.json file).")
     run_parser.add_argument("--host", default=DEFAULT_HOST)
     run_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    run_parser.add_argument(
+        "--hide-ref-sides", action="store_true", help="Don't draw reference-side frames."
+    )
 
     params_parser = subparsers.add_parser(
         "params", help="Report the joint's constructor parameters and which are editable through the Fixture."

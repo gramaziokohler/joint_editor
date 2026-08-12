@@ -2,6 +2,7 @@ import dataclasses
 
 import pytest
 from compas.datastructures import Mesh
+from compas.geometry import Frame
 from compas_brep import Brep
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
@@ -213,3 +214,23 @@ def test_liveness_is_decided_per_beam_not_per_run():
     assert main.live is True and cross.live is True
     assert len(main.errors) == 1
     assert len(cross.errors) == 0
+
+
+def test_every_beam_gets_one_ref_side_frame_per_side_with_the_correct_index():
+    result = run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    for beam in result.beams:
+        assert [rs.index for rs in beam.ref_sides] == [1, 2, 3, 4, 5, 6]
+        for ref_side in beam.ref_sides:
+            assert isinstance(ref_side.frame, Frame)
+
+
+def test_ref_side_frames_are_present_even_when_the_module_fails_to_load():
+    # Reference sides are a function of the beam blank alone (centerline,
+    # width, height) - available even for the two failure classes that
+    # produce no geometry at all.
+    result = run(SYNTAX_ERROR_SOURCE, t_fixture())
+
+    assert result.load_failure is not None
+    for beam in result.beams:
+        assert [rs.index for rs in beam.ref_sides] == [1, 2, 3, 4, 5, 6]

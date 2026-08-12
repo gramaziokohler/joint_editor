@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 
 from compas.datastructures import Mesh
+from compas.geometry import Frame
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,20 @@ BeamError = Union[BeamJoiningFailure, FeatureFailure]
 
 
 @dataclass(frozen=True)
+class RefSideFrame:
+    """One BTLx reference side: its 1-based index and the frame positioned on
+    the face it indexes, oriented along that side's own axes (BTLx 2.2.0).
+
+    A beam's reference sides are a function of its blank alone - centerline,
+    width, height - not of whether its joint computed anything, so this is
+    populated on every `BeamResult` regardless of Run outcome.
+    """
+
+    index: int
+    frame: Frame
+
+
+@dataclass(frozen=True)
 class BeamResult:
     """One beam's outcome: its geometry when there is any, whether it is Live
     or Stale, and the errors attached to it."""
@@ -58,6 +73,7 @@ class BeamResult:
     role: Optional[str]
     live: bool
     errors: tuple[BeamError, ...] = field(default_factory=tuple)
+    ref_sides: tuple[RefSideFrame, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
