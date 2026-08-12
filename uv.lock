@@ -8,6 +8,12 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 
+[manifest]
+members = [
+    "joint-editor",
+    "joint-editor-debug",
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.5"
@@ -341,6 +347,7 @@ dependencies = [
     { name = "compas-pb" },
     { name = "compas-threejs" },
     { name = "compas-timber" },
+    { name = "joint-editor-debug" },
 ]
 
 [package.optional-dependencies]
@@ -356,10 +363,16 @@ requires-dist = [
     { name = "compas-pb", specifier = "==0.5.0" },
     { name = "compas-threejs", git = "https://github.com/gramaziokohler/compas_threejs.git" },
     { name = "compas-timber", git = "https://github.com/gramaziokohler/compas_timber.git" },
+    { name = "joint-editor-debug", editable = "packages/joint-editor-debug" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
 ]
 provides-extras = ["dev"]
+
+[[package]]
+name = "joint-editor-debug"
+version = "0.1.0"
+source = { editable = "packages/joint-editor-debug" }
 
 [[package]]
 name = "jsonschema"

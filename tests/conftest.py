@@ -80,6 +80,27 @@ class MyTButtJoint(TButtJoint):
 """
 
 
+# Shows one mark per beam in a loop (the per-beam-loop sequence case: same
+# label, several marks) plus a mark gated on `mill_depth`, which is 0/falsy
+# by default - absent unless a Fixture sets it, proving a branch not taken
+# leaves no mark rather than one lingering from elsewhere.
+DEBUG_MARK_SOURCE = """
+from compas.geometry import Point
+from compas_timber.connections import TButtJoint
+
+import debug
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        for beam in self.elements:
+            debug.show(Point(0, 0, 0), "considered-beam")
+        if self.mill_depth:
+            debug.show(Point(1, 1, 1), "mill-pocket")
+"""
+
+
 def t_fixture() -> Fixture:
     return Fixture.from_dict(T_FIXTURE_DICT)
 

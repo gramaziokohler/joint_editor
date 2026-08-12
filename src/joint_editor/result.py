@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, Union
 
+from compas.data import Data
 from compas.datastructures import Mesh
 from compas.geometry import Frame
 
@@ -65,6 +66,21 @@ class RefSideFrame:
 
 
 @dataclass(frozen=True)
+class DebugMark:
+    """One `debug.show()` call made from inside `add_features()` (ADR-0003,
+    issue 05): a Drawable plus the label it was shown under.
+
+    Marks are identified by label but never deduplicated by it: a label
+    emitted twice in one Run - the per-beam loop case - yields two marks
+    here, in call order, not one. A label a branch didn't take this Run
+    simply produces no `DebugMark`, rather than one lingering from before.
+    """
+
+    label: str
+    geometry: Data
+
+
+@dataclass(frozen=True)
 class BeamResult:
     """One beam's outcome: its geometry when there is any, whether it is Live
     or Stale, and the errors attached to it."""
@@ -88,3 +104,4 @@ class RunResult:
 
     beams: tuple[BeamResult, ...]
     load_failure: Optional[Union[SyntaxFailure, LoadFailure]] = None
+    debug_marks: tuple[DebugMark, ...] = field(default_factory=tuple)

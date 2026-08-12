@@ -2,7 +2,7 @@ import dataclasses
 
 import pytest
 from compas.datastructures import Mesh
-from compas.geometry import Frame
+from compas.geometry import Frame, Point
 from compas_brep import Brep
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
@@ -11,6 +11,7 @@ from joint_editor.result import BeamJoiningFailure, FeatureFailure, LoadFailure,
 from joint_editor.run import run
 from tests.conftest import (
     AMBIGUOUS_BUTT_JOINT_SOURCE,
+    DEBUG_MARK_SOURCE,
     FEATURE_FAILURE_SOURCE,
     RAISE_AT_CLASS_DEFINITION_SOURCE,
     SYNTAX_ERROR_SOURCE,
@@ -234,3 +235,37 @@ def test_ref_side_frames_are_present_even_when_the_module_fails_to_load():
     assert result.load_failure is not None
     for beam in result.beams:
         assert [rs.index for rs in beam.ref_sides] == [1, 2, 3, 4, 5, 6]
+
+
+def test_a_label_emitted_once_per_beam_in_a_loop_yields_a_mark_per_call_not_one():
+    result = run(DEBUG_MARK_SOURCE, t_fixture())
+
+    considered = [m for m in result.debug_marks if m.label == "considered-beam"]
+    assert len(considered) == 2  # once per beam (main_beam, cross_beam), same label
+    assert all(isinstance(m.geometry, Point) for m in considered)
+
+
+def test_a_label_from_a_branch_not_taken_is_absent_from_the_run():
+    result = run(DEBUG_MARK_SOURCE, t_fixture())  # default params: mill_depth is falsy
+
+    assert not any(m.label == "mill-pocket" for m in result.debug_marks)
+
+
+def test_a_label_from_a_branch_that_is_taken_appears():
+    fixture = dataclasses.replace(t_fixture(), params={"mill_depth": 20.0})
+
+    result = run(DEBUG_MARK_SOURCE, fixture)
+
+    assert any(m.label == "mill-pocket" for m in result.debug_marks)
+
+
+def test_debug_marks_are_empty_when_the_module_never_calls_debug_show():
+    result = run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    assert result.debug_marks == ()
+
+
+def test_debug_marks_are_empty_when_the_module_fails_to_load():
+    result = run(SYNTAX_ERROR_SOURCE, t_fixture())
+
+    assert result.debug_marks == ()

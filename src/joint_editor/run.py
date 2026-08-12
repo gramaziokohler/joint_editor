@@ -15,19 +15,47 @@ from a joint, and a feature that fails to apply, both leave their beams Live
 swallows a failed feature's `FeatureApplicationError` and keeps the geometry
 as it stood before that cut. Worker death (issue 06) is a separate boundary,
 out of scope here.
+
+The debug channel (issue 05, ADR-0003): `_DebugCollector` is the `Sink` this
+Run activates via the separate `debug` package's `listen()` for the
+duration of `process_joinery()`, so any `debug.show()` call a Joint Module
+makes from inside `add_features()` lands on `RunResult.debug_marks` in call
+order.
 """
 
 from __future__ import annotations
 
 import traceback
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
+import debug
 from compas_timber.elements import Beam
 from compas_timber.model import TimberModel
 
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
-from .result import BeamJoiningFailure, BeamResult, FeatureFailure, LoadFailure, RefSideFrame, RunResult, SyntaxFailure
+from .result import (
+    BeamJoiningFailure,
+    BeamResult,
+    DebugMark,
+    FeatureFailure,
+    LoadFailure,
+    RefSideFrame,
+    RunResult,
+    SyntaxFailure,
+)
+
+
+class _DebugCollector:
+    """The `debug` package's `Sink` for one Run: appends every `debug.show()`
+    call in the order it happened, so a label emitted twice yields two marks
+    (a sequence), not one."""
+
+    def __init__(self) -> None:
+        self.marks: list[DebugMark] = []
+
+    def record(self, geometry: Any, label: str) -> None:
+        self.marks.append(DebugMark(label=label, geometry=geometry))
 
 
 def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
@@ -90,7 +118,14 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
     role_kwargs = {role: beams[index] for role, index in fixture.role_bindings.items()}
     joint = joint_class(**role_kwargs, **fixture.params)
     model.add_joint(joint)
-    joining_errors = model.process_joinery()
+
+    # `add_features()` - and any `debug.show()` calls inside it - runs
+    # synchronously inside `process_joinery()` (compas_timber's own
+    # `TimberModel.process_joinery`), so that's the whole window this Run
+    # needs to listen on.
+    collector = _DebugCollector()
+    with debug.listen(collector):
+        joining_errors = model.process_joinery()
 
     errors_by_beam_id: dict[int, list[BeamJoiningFailure]] = {}
     for bje in joining_errors:
@@ -119,4 +154,4 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
             )
         )
 
-    return RunResult(beams=tuple(beam_results))
+    return RunResult(beams=tuple(beam_results), debug_marks=tuple(collector.marks))

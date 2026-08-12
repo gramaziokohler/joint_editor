@@ -48,6 +48,8 @@ def _run(args: argparse.Namespace) -> int:
     viewport.push(result)
     if args.hide_ref_sides:
         viewport.hide_ref_sides()
+    if args.hide_debug_marks:
+        viewport.hide_debug_marks()
     viewport.show()
     return 0
 
@@ -91,6 +93,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     run_parser.add_argument(
         "--hide-ref-sides", action="store_true", help="Don't draw reference-side frames."
+    )
+    run_parser.add_argument(
+        "--hide-debug-marks", action="store_true", help="Don't draw the Joint Module's debug.show() marks."
     )
 
     params_parser = subparsers.add_parser(

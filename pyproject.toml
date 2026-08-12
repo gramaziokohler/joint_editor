@@ -16,6 +16,10 @@ dependencies = [
     # 1.x wire format isn't decodable by that frontend bundle (see ADR-0009).
     "compas_pb==0.5.0",
     "compas_threejs @ git+https://github.com/gramaziokohler/compas_threejs.git",
+    # The debug-draw channel (ADR-0003, issue 05): a separate, tiny package
+    # so a Joint Module's `import debug` stays a real import that still
+    # resolves when the file is dropped into another installed package.
+    "joint-editor-debug",
 ]
 
 [project.scripts]
@@ -36,6 +40,12 @@ packages = ["src/joint_editor"]
 
 [tool.hatch.metadata]
 allow-direct-references = true
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+joint-editor-debug = { workspace = true }
 
 [tool.ruff]
 line-length = 120
