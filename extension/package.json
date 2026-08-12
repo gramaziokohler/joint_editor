@@ -1,0 +1,66 @@
+{
+  "name": "joint-editor",
+  "displayName": "Joint Editor",
+  "description": "Live loop for developing compas_timber joints: edit a Joint Module, see the resulting beam geometry update as you type.",
+  "version": "0.1.0",
+  "publisher": "joint-editor",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionDependencies": [
+    "ms-python.python"
+  ],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Joint Editor",
+      "properties": {
+        "jointEditor.debounceMs": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "description": "Idle debounce, in milliseconds, between the last edit to a Joint Module's buffer and the next Run."
+        },
+        "jointEditor.ghostFuseSeconds": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "description": "How long a Run must fail continuously, in seconds, before the viewport ghosts the last geometry it showed. A failure that clears within this window never dims anything."
+        },
+        "jointEditor.fixtureSuffix": {
+          "type": "string",
+          "default": ".fixture.json",
+          "description": "Filename suffix identifying a Joint Module's paired Fixture, e.g. \"my_joint.py\" + \"my_joint.fixture.json\"."
+        },
+        "jointEditor.host": {
+          "type": "string",
+          "default": "localhost",
+          "description": "Host the viewer server listens on."
+        },
+        "jointEditor.port": {
+          "type": "number",
+          "default": 9001,
+          "description": "Port the viewer server listens on."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -w -p ./",
+    "typecheck": "tsc --noEmit -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.0"
+  }
+}

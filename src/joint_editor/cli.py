@@ -10,6 +10,7 @@ from typing import Optional, Sequence
 
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
+from .loop import diagnostics_from_result
 from .params import joint_params
 from .result import RunResult
 from .run import run
@@ -55,15 +56,11 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _report_result(result: RunResult) -> None:
-    """Prints a Run's failures to stderr. A stopgap: how these reach the
-    editor as real diagnostics is issue 07's concern."""
-    if result.load_failure is not None:
-        print(f"error: {result.load_failure.message}", file=sys.stderr)
-        return
-    for beam in result.beams:
-        for error in beam.errors:
-            label = beam.role or "beam"
-            print(f"warning: {label}: {error.message}", file=sys.stderr)
+    """Prints a Run's failures to stderr, via the same `diagnostics_from_result`
+    the extension's bridge (issue 07) uses to build VS Code diagnostics - so
+    the terminal and the editor always agree on what a Run means."""
+    for diagnostic in diagnostics_from_result(result):
+        print(f"{diagnostic.severity}: {diagnostic.message}", file=sys.stderr)
 
 
 def _params(args: argparse.Namespace) -> int:
