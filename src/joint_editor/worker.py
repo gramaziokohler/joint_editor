@@ -1,0 +1,177 @@
+"""The secondary test seam (issue 06): the same `(source, Fixture) ->
+RunResult` contract as `joint_editor.run.run`, crossing a real OS process
+boundary.
+
+ADR-0002's central claim - that Runs are pure enough for killing the process
+running one to always be safe - is untestable in-process. This module makes
+the Worker an actual subprocess so that claim can be exercised for real:
+a hang, a segfault, a respawn.
+
+Three behaviours (PRD "Surviving the developer"):
+
+- **Leash.** `Worker.run()` waits at most `timeout` seconds (generous
+  against the ~25 ms observed worst-case warm Run) for a response before
+  deciding the Run has hung, killing the subprocess itself.
+- **Crash recovery.** Whether the subprocess died on its own (a segfault -
+  routine here, since writing new cutting geometry is exactly how
+  degenerate boolean input gets produced, per ADR-0002) or was killed for
+  exceeding the leash, `Worker.run()` reports it as a `WorkerDeath` Stale
+  result rather than raising or hanging, and quietly drops the dead
+  subprocess so the *next* `.run()` call starts a fresh one - no caller
+  intervention needed.
+- **Warm imports.** The subprocess pays the geometry kernel's ~1.3 s import
+  once, at its own startup (deferred inside `_worker_main`, never at this
+  module's import time) - not once per Run, and never in the calling
+  process at all.
+
+The Worker holds no state between Runs, same as the primary seam: each
+request is independently `(source, Fixture)` in, `RunResult` out. That is
+what makes killing it, at any point, always safe.
+"""
+
+from __future__ import annotations
+
+import multiprocessing as mp
+import queue
+import time
+from typing import Any, Optional
+
+from .fixture import Fixture
+from .result import BeamResult, RunResult, WorkerDeath
+
+# Generous against the ~25 ms observed worst-case warm Run (PRD), and against
+# the ~1.3 s geometry-kernel import a cold subprocess also has to pay on its
+# very first Run.
+DEFAULT_TIMEOUT = 10.0
+
+
+def _worker_main(request_queue: Any, response_queue: Any) -> None:
+    """Runs only inside the subprocess. The geometry-kernel import happens on
+    the first loop iteration below - deferred rather than at module level -
+    so it is paid once per subprocess lifetime, never in the parent."""
+    from . import run as run_module
+
+    while True:
+        message = request_queue.get()
+        if message is None:
+            return
+        source, fixture, filename = message
+        try:
+            result = run_module.run(source, fixture, filename=filename)
+        except Exception as exc:  # forwarded verbatim - same contract as the primary seam
+            response_queue.put(("raise", exc))
+            continue
+        response_queue.put(("result", result))
+
+
+def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
+    roles: dict[int, list[str]] = {}
+    for role, index in fixture.role_bindings.items():
+        roles.setdefault(index, []).append(role)
+    return roles
+
+
+def _worker_death_result(fixture: Fixture, message: str) -> RunResult:
+    """A Stale result for a Run the Worker never returned. Unlike
+    `run._stale_result`, deliberately skips `ref_sides`: building them means
+    importing `compas_timber` here, in the *parent* process - exactly the
+    cost this module exists to keep out of the caller.
+    """
+    roles_by_index = _roles_by_index(fixture)
+    beams = tuple(
+        BeamResult(mesh=None, role=", ".join(sorted(roles_by_index.get(i, []))) or None, live=False)
+        for i in range(len(fixture.beams))
+    )
+    return RunResult(beams=beams, load_failure=WorkerDeath(message=message))
+
+
+class Worker:
+    """A warm subprocess exposing the same Run contract as
+    `joint_editor.run.run`, but able to survive that subprocess's death.
+    Usable as a context manager to release the subprocess deterministically:
+
+        with Worker() as worker:
+            result = worker.run(source, fixture)
+    """
+
+    def __init__(self, timeout: float = DEFAULT_TIMEOUT) -> None:
+        self._timeout = timeout
+        # OCC's C++ state is not fork-safe; spawning fresh (rather than
+        # forking the parent) is what makes the crash-recovery story here
+        # trustworthy rather than just usually-working.
+        self._context = mp.get_context("spawn")
+        self._process: Optional[Any] = None
+        self._request_queue: Optional[Any] = None
+        self._response_queue: Optional[Any] = None
+
+    def __enter__(self) -> "Worker":
+        return self
+
+    def __exit__(self, *_exc_info: object) -> None:
+        self.close()
+
+    def _ensure_started(self) -> None:
+        if self._process is not None and self._process.is_alive():
+            return
+        self._request_queue = self._context.Queue()
+        self._response_queue = self._context.Queue()
+        self._process = self._context.Process(
+            target=_worker_main,
+            args=(self._request_queue, self._response_queue),
+            daemon=True,
+        )
+        self._process.start()
+
+    def _kill(self) -> None:
+        if self._process is not None and self._process.is_alive():
+            self._process.kill()
+            self._process.join()
+        self._process = None
+        self._request_queue = None
+        self._response_queue = None
+
+    def run(
+        self,
+        source: str,
+        fixture: Fixture,
+        *,
+        filename: str = "<joint_module>",
+        timeout: Optional[float] = None,
+    ) -> RunResult:
+        """Same contract as `joint_editor.run.run`, plus one outcome the
+        primary seam cannot produce: a `WorkerDeath` Stale result when the
+        subprocess is killed for hanging past `timeout` (defaulting to the
+        Worker's own), or dies on its own (a crash). Either way, the *next*
+        call to `.run()` starts a fresh subprocess automatically.
+        """
+        self._ensure_started()
+        assert self._request_queue is not None and self._response_queue is not None
+        self._request_queue.put((source, fixture, filename))
+
+        deadline = time.monotonic() + (self._timeout if timeout is None else timeout)
+        poll_interval = 0.05
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._kill()
+                return _worker_death_result(fixture, "Run exceeded its wall-clock leash; Worker killed")
+            try:
+                kind, payload = self._response_queue.get(timeout=min(poll_interval, remaining))
+            except queue.Empty:
+                if self._process is None or not self._process.is_alive():
+                    self._kill()
+                    return _worker_death_result(fixture, "Worker process died unexpectedly")
+                continue
+
+            if kind == "raise":
+                raise payload
+            assert kind == "result"
+            return payload
+
+    def close(self) -> None:
+        """Shuts the subprocess down. Not required between Runs - only for
+        releasing it cleanly, e.g. at the end of a test or a CLI session."""
+        if self._process is not None and self._process.is_alive() and self._request_queue is not None:
+            self._request_queue.put(None)
+            self._process.join(timeout=1.0)
+        self._kill()

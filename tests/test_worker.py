@@ -1,0 +1,115 @@
+import time
+
+import pytest
+from compas.datastructures import Mesh
+
+from joint_editor.loader import AmbiguousJointClass
+from joint_editor.result import WorkerDeath
+from joint_editor.run import run
+from joint_editor.worker import Worker
+from tests.conftest import (
+    AMBIGUOUS_BUTT_JOINT_SOURCE,
+    CRASH_SOURCE,
+    HANG_SOURCE,
+    T_BUTT_JOINT_SOURCE,
+    t_fixture,
+)
+
+
+def _mesh_signature(mesh: Mesh):
+    return sorted(tuple(round(c, 9) for c in xyz) for xyz in mesh.vertices_attributes("xyz"))
+
+
+def test_the_worker_produces_the_same_result_as_the_primary_seam():
+    expected = run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    with Worker() as worker:
+        result = worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    expected_main = next(b for b in expected.beams if b.role == "main_beam")
+    actual_main = next(b for b in result.beams if b.role == "main_beam")
+    assert _mesh_signature(actual_main.mesh) == _mesh_signature(expected_main.mesh)
+    assert [rs.index for rs in actual_main.ref_sides] == [1, 2, 3, 4, 5, 6]
+
+
+def test_the_worker_propagates_class_selection_outcomes_like_the_primary_seam():
+    with Worker() as worker:
+        with pytest.raises(AmbiguousJointClass) as excinfo:
+            worker.run(AMBIGUOUS_BUTT_JOINT_SOURCE, t_fixture())
+
+    assert set(excinfo.value.candidates) == {"First", "Second"}
+
+
+def test_a_second_run_does_not_repay_the_geometry_kernel_import_cost():
+    with Worker() as worker:
+        start = time.monotonic()
+        worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+        first_duration = time.monotonic() - start
+
+        start = time.monotonic()
+        worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+        second_duration = time.monotonic() - start
+
+    assert second_duration < first_duration / 2
+
+
+def test_the_worker_holds_no_state_between_runs():
+    fixture = t_fixture()
+    other_source = """
+from compas_timber.connections import LButtJoint
+
+
+class MyLButtJoint(LButtJoint):
+    pass
+"""
+    with Worker() as worker:
+        baseline = worker.run(T_BUTT_JOINT_SOURCE, fixture)
+        worker.run(other_source, fixture)  # an unrelated Run in between
+        after = worker.run(T_BUTT_JOINT_SOURCE, fixture)
+
+    assert [_mesh_signature(b.mesh) for b in baseline.beams] == [_mesh_signature(b.mesh) for b in after.beams]
+
+
+def test_a_hang_is_cut_short_and_reported_as_worker_death():
+    with Worker() as worker:
+        worker.run(T_BUTT_JOINT_SOURCE, t_fixture())  # pay the import cost before timing the hang
+
+        result = worker.run(HANG_SOURCE, t_fixture(), timeout=0.5)
+
+    assert isinstance(result.load_failure, WorkerDeath)
+    assert len(result.beams) == 2
+    assert all(b.mesh is None and b.live is False for b in result.beams)
+
+
+def test_a_crash_is_survived_and_reported_as_worker_death():
+    with Worker() as worker:
+        result = worker.run(CRASH_SOURCE, t_fixture())
+
+    assert isinstance(result.load_failure, WorkerDeath)
+    assert len(result.beams) == 2
+    assert all(b.mesh is None and b.live is False for b in result.beams)
+
+
+def test_the_run_after_a_crash_produces_the_correct_result_with_no_intervention():
+    with Worker() as worker:
+        worker.run(CRASH_SOURCE, t_fixture())
+
+        result = worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    assert result.load_failure is None
+    main = next(b for b in result.beams if b.role == "main_beam")
+    assert main.live is True
+    assert main.mesh is not None
+
+
+def test_the_run_after_a_timeout_produces_the_correct_result_with_no_intervention():
+    with Worker() as worker:
+        worker.run(T_BUTT_JOINT_SOURCE, t_fixture())  # pay the import cost before timing the hang
+        worker.run(HANG_SOURCE, t_fixture(), timeout=0.5)
+
+        result = worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    assert result.load_failure is None
+    main = next(b for b in result.beams if b.role == "main_beam")
+    assert main.live is True
+    assert main.mesh is not None

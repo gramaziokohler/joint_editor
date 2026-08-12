@@ -35,6 +35,18 @@ class LoadFailure:
 
 
 @dataclass(frozen=True)
+class WorkerDeath:
+    """The Worker process (issue 06) died before returning a result - killed
+    for exceeding its wall-clock leash, or crashed on its own (a segfault).
+    Nothing about the Joint Module's source is necessarily at fault, but the
+    outcome looks the same as the other no-geometry failures: no geometry at
+    all, every beam Stale.
+    """
+
+    message: str
+
+
+@dataclass(frozen=True)
 class BeamJoiningFailure:
     """A joint raised `BeamJoiningError`: its beams are un-featured but Live."""
 
@@ -103,5 +115,5 @@ class RunResult:
     """
 
     beams: tuple[BeamResult, ...]
-    load_failure: Optional[Union[SyntaxFailure, LoadFailure]] = None
+    load_failure: Optional[Union[SyntaxFailure, LoadFailure, WorkerDeath]] = None
     debug_marks: tuple[DebugMark, ...] = field(default_factory=tuple)

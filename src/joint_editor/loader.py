@@ -31,6 +31,15 @@ class AmbiguousJointClass(ValueError):
         names = ", ".join(candidates)
         super().__init__(f"module defines several Joint subclasses ({names}); a joint_class choice is required")
 
+    def __reduce__(self) -> tuple:
+        # `BaseException.__reduce__` defaults to `(cls, self.args)`, and
+        # `self.args` holds only the formatted message `__init__` never
+        # accepts back - unpickling would then pass that message string
+        # where `candidates` belongs. Needed for this exception to survive
+        # a pickle round trip when it propagates across the Worker process
+        # boundary (issue 06).
+        return (self.__class__, (self.candidates,))
+
 
 def find_joint_classes(source: str, filename: str = "<joint_module>") -> tuple[type, ...]:
     """Executes `source` in a fresh module namespace and returns every `Joint`

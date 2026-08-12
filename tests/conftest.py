@@ -101,6 +101,34 @@ class MyTButtJoint(TButtJoint):
 """
 
 
+# Loops forever inside `add_features()` - `process_joinery()` never returns,
+# simulating the "accidental infinite loop" case a Worker leash (issue 06)
+# must cut short.
+HANG_SOURCE = """
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        while True:
+            pass
+"""
+
+# Aborts the interpreter from inside `add_features()` - simulating the OCC
+# segfault-on-degenerate-boolean-input case a Worker (issue 06) must survive.
+# `os.abort()` rather than an actual bad memory access: an equally real,
+# equally uncatchable hard process death, but deterministic across platforms.
+CRASH_SOURCE = """
+import os
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        os.abort()
+"""
+
+
 def t_fixture() -> Fixture:
     return Fixture.from_dict(T_FIXTURE_DICT)
 
