@@ -6,8 +6,17 @@ from compas_brep import Brep
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
 from joint_editor.loader import AmbiguousJointClass
+from joint_editor.result import BeamJoiningFailure, FeatureFailure, LoadFailure, SyntaxFailure
 from joint_editor.run import run
-from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE, T_BUTT_JOINT_SOURCE, t_fixture
+from tests.conftest import (
+    AMBIGUOUS_BUTT_JOINT_SOURCE,
+    FEATURE_FAILURE_SOURCE,
+    RAISE_AT_CLASS_DEFINITION_SOURCE,
+    SYNTAX_ERROR_SOURCE,
+    T_BUTT_JOINT_SOURCE,
+    non_intersecting_fixture,
+    t_fixture,
+)
 
 
 def _mesh_signature(mesh: Mesh):
@@ -139,3 +148,68 @@ def test_a_stored_joint_class_choice_selects_among_several_candidates_and_persis
     # the plain joint - proof the stored choice actually picked `Second`.
     assert _mesh_signature(result_main.mesh) != _mesh_signature(baseline_main.mesh)
     assert fixture.joint_class == "Second"
+
+
+def test_a_syntax_error_produces_no_geometry_and_marks_every_beam_stale():
+    result = run(SYNTAX_ERROR_SOURCE, t_fixture())
+
+    assert isinstance(result.load_failure, SyntaxFailure)
+    assert result.load_failure.line is not None
+    assert len(result.beams) == 2
+    assert all(beam.mesh is None for beam in result.beams)
+    assert all(beam.live is False for beam in result.beams)
+
+
+def test_a_raise_during_class_definition_produces_no_geometry_and_marks_every_beam_stale():
+    result = run(RAISE_AT_CLASS_DEFINITION_SOURCE, t_fixture())
+
+    assert isinstance(result.load_failure, LoadFailure)
+    assert "boom during class body" in result.load_failure.traceback
+    assert len(result.beams) == 2
+    assert all(beam.mesh is None for beam in result.beams)
+    assert all(beam.live is False for beam in result.beams)
+
+
+def test_a_beam_joining_error_leaves_un_featured_beams_live_with_the_error_attached():
+    result = run(T_BUTT_JOINT_SOURCE, non_intersecting_fixture())
+
+    assert result.load_failure is None
+    assert len(result.beams) == 2
+    for beam in result.beams:
+        assert beam.live is True
+        assert beam.mesh is not None
+        assert beam.mesh.number_of_faces() > 0  # un-featured: still the plain blank box
+        assert any(isinstance(error, BeamJoiningFailure) for error in beam.errors)
+
+
+def test_a_failed_feature_keeps_the_beams_geometry_and_flags_it_live():
+    plain = run(T_BUTT_JOINT_SOURCE, t_fixture())
+    result = run(FEATURE_FAILURE_SOURCE, t_fixture())
+
+    assert result.load_failure is None
+    plain_main = next(b for b in plain.beams if b.role == "main_beam")
+    main = next(b for b in result.beams if b.role == "main_beam")
+
+    assert main.live is True
+    assert main.mesh is not None
+    # The successful cut (shared with the plain joint) is still there - the
+    # beam is not reverted to its unfeatured blank just because a later,
+    # unrelated feature failed.
+    assert _mesh_signature(main.mesh) == _mesh_signature(plain_main.mesh)
+    assert any(isinstance(error, FeatureFailure) for error in main.errors)
+
+    cross = next(b for b in result.beams if b.role == "cross_beam")
+    assert cross.live is True
+    assert cross.errors == ()
+
+
+def test_liveness_is_decided_per_beam_not_per_run():
+    # Only `main_beam` gets the broken feature; `cross_beam` must stay clean.
+    result = run(FEATURE_FAILURE_SOURCE, t_fixture())
+
+    main = next(b for b in result.beams if b.role == "main_beam")
+    cross = next(b for b in result.beams if b.role == "cross_beam")
+
+    assert main.live is True and cross.live is True
+    assert len(main.errors) == 1
+    assert len(cross.errors) == 0

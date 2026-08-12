@@ -33,6 +33,56 @@ class Second(TButtJoint):
         super().__init__(main_beam=main_beam, cross_beam=cross_beam, mill_depth=20.0, force_pocket=True, **kwargs)
 """
 
+SYNTAX_ERROR_SOURCE = """
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint)
+    pass
+"""
+
+RAISE_AT_CLASS_DEFINITION_SOURCE = """
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    raise ValueError("boom during class body")
+"""
+
+# Two beams that do not cross, so TButtJoint's plane/extension math fails and
+# `process_joinery()` collects a `BeamJoiningError` for both - the beams stay
+# un-featured (empty `features`) but Live.
+NON_INTERSECTING_FIXTURE_DICT = {
+    "beams": [
+        {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 60, "height": 120},
+        {"centerline": [[0, 500, 0], [1000, 500, 0]], "width": 60, "height": 120},
+    ],
+    "role_bindings": {"main_beam": 0, "cross_beam": 1},
+}
+
+# A joint that lets TButtJoint's real cut succeed, then attaches a feature
+# engineered to fail - the beam keeps its successful cut and is flagged, not
+# replaced by older or emptier geometry.
+FEATURE_FAILURE_SOURCE = """
+from compas_timber.connections import TButtJoint
+from compas_timber.errors import FeatureApplicationError
+
+
+class BrokenFeature:
+    def apply(self, geometry, beam):
+        raise FeatureApplicationError(None, geometry, "synthetic failure for testing")
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        self.main_beam.add_feature(BrokenFeature())
+"""
+
 
 def t_fixture() -> Fixture:
     return Fixture.from_dict(T_FIXTURE_DICT)
+
+
+def non_intersecting_fixture() -> Fixture:
+    return Fixture.from_dict(NON_INTERSECTING_FIXTURE_DICT)

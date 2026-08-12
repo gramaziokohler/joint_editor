@@ -4,28 +4,68 @@ Per ADR-0002, every call gets a fresh module namespace and a freshly built
 `TimberModel`; nothing survives between calls. This is what the whole design
 rests on, and it is exercised with no VS Code, no Worker, and no viewport
 present.
+
+Failure classification (issue 03, ADR-0004): four in-process failure classes,
+only two of which produce no geometry at all. A syntax/import error or a
+raise while the module's classes were being defined short-circuits into a
+Stale `RunResult` with every Fixture beam mesh-less. A `BeamJoiningError`
+from a joint, and a feature that fails to apply, both leave their beams Live
+- `compas_timber` doesn't fail globally: `process_joinery()` collects
+`BeamJoiningError`s and continues, and `Beam.compute_elementgeometry()`
+swallows a failed feature's `FeatureApplicationError` and keeps the geometry
+as it stood before that cut. Worker death (issue 06) is a separate boundary,
+out of scope here.
 """
 
 from __future__ import annotations
+
+import traceback
+from typing import Optional, Union
 
 from compas_timber.elements import Beam
 from compas_timber.model import TimberModel
 
 from .fixture import Fixture
-from .loader import select_joint_class
-from .result import BeamResult, RunResult
+from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
+from .result import BeamJoiningFailure, BeamResult, FeatureFailure, LoadFailure, RunResult, SyntaxFailure
+
+
+def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
+    roles: dict[int, list[str]] = {}
+    for role, index in fixture.role_bindings.items():
+        roles.setdefault(index, []).append(role)
+    return roles
+
+
+def _role_at(roles_by_index: dict[int, list[str]], index: int) -> Optional[str]:
+    return ", ".join(sorted(roles_by_index.get(index, []))) or None
+
+
+def _stale_result(fixture: Fixture, failure: Union[SyntaxFailure, LoadFailure]) -> RunResult:
+    roles_by_index = _roles_by_index(fixture)
+    beams = tuple(
+        BeamResult(mesh=None, role=_role_at(roles_by_index, i), live=False) for i in range(len(fixture.beams))
+    )
+    return RunResult(beams=beams, load_failure=failure)
 
 
 def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> RunResult:
     """Runs a Joint Module's class against a Fixture and returns its beams' geometry.
 
-    Happy path only (issue 01): assumes the module loads and computes without
-    error. Failure classification is issue 03. Class selection follows
-    ADR-0011: the Fixture's stored `joint_class` disambiguates a module with
-    several `Joint` subclasses; `NoJointClassFound`/`AmbiguousJointClass`
-    (see `joint_editor.loader`) propagate to the caller uncaught.
+    Class selection follows ADR-0011: the Fixture's stored `joint_class`
+    disambiguates a module with several `Joint` subclasses;
+    `NoJointClassFound`/`AmbiguousJointClass` (see `joint_editor.loader`)
+    propagate to the caller uncaught, since those are class-selection
+    outcomes rather than Run failures.
     """
-    joint_class = select_joint_class(source, filename, preferred_name=fixture.joint_class)
+    try:
+        joint_class = select_joint_class(source, filename, preferred_name=fixture.joint_class)
+    except SyntaxError as exc:
+        return _stale_result(fixture, SyntaxFailure(message=str(exc), line=exc.lineno))
+    except (NoJointClassFound, AmbiguousJointClass):
+        raise
+    except Exception as exc:
+        return _stale_result(fixture, LoadFailure(message=str(exc), traceback=traceback.format_exc()))
 
     model = TimberModel()
     beams = [Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height) for spec in fixture.beams]
@@ -35,17 +75,27 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
     role_kwargs = {role: beams[index] for role, index in fixture.role_bindings.items()}
     joint = joint_class(**role_kwargs, **fixture.params)
     model.add_joint(joint)
-    model.process_joinery()
+    joining_errors = model.process_joinery()
 
-    roles_by_index: dict[int, list[str]] = {}
-    for role, index in fixture.role_bindings.items():
-        roles_by_index.setdefault(index, []).append(role)
+    errors_by_beam_id: dict[int, list[BeamJoiningFailure]] = {}
+    for bje in joining_errors:
+        failure = BeamJoiningFailure(message=bje.debug_info or str(bje))
+        for beam in bje.beams:
+            errors_by_beam_id.setdefault(id(beam), []).append(failure)
 
-    beam_results = tuple(
-        BeamResult(
-            mesh=beam.geometry.to_viewmesh(),
-            role=", ".join(sorted(roles_by_index.get(i, []))) or None,
+    roles_by_index = _roles_by_index(fixture)
+    beam_results = []
+    for i, beam in enumerate(beams):
+        # Triggers feature application; a feature that fails to apply is
+        # swallowed by compas_timber and recorded on `beam.debug_info`
+        # instead of raising, leaving earlier successful cuts intact.
+        mesh = beam.geometry.to_viewmesh()
+
+        errors: list = list(errors_by_beam_id.get(id(beam), []))
+        errors.extend(FeatureFailure(message=error.message) for error in beam.debug_info)
+
+        beam_results.append(
+            BeamResult(mesh=mesh, role=_role_at(roles_by_index, i), live=True, errors=tuple(errors))
         )
-        for i, beam in enumerate(beams)
-    )
-    return RunResult(beams=beam_results)
+
+    return RunResult(beams=tuple(beam_results))

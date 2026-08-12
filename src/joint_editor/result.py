@@ -1,27 +1,74 @@
-"""The result of a Run: per-beam geometry, ready for the viewport.
+"""The result of a Run: per-beam geometry, liveness, and attached errors.
 
-Per-beam liveness and attached errors are issue 03's addition; this is the
-happy-path shape issue 01 needs.
+Per ADR-0004, liveness is decided per beam, not per Run: `compas_timber` does
+not fail globally, so there is no global "last good" geometry to fall back
+to. Five outcomes exist (see `.run`); the two that produce no geometry at all
+set `RunResult.load_failure` and every beam is Stale with no mesh. The other
+three all leave beams Live, carrying whatever geometry they have plus any
+errors attached to them.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Optional, Union
 
 from compas.datastructures import Mesh
 
 
 @dataclass(frozen=True)
-class BeamResult:
-    """One beam's final, tessellated geometry."""
+class SyntaxFailure:
+    """The Joint Module's source did not parse."""
 
-    mesh: Mesh
+    message: str
+    line: Optional[int]
+
+
+@dataclass(frozen=True)
+class LoadFailure:
+    """An exception was raised while the Joint Module's classes were being defined."""
+
+    message: str
+    traceback: str
+
+
+@dataclass(frozen=True)
+class BeamJoiningFailure:
+    """A joint raised `BeamJoiningError`: its beams are un-featured but Live."""
+
+    message: str
+
+
+@dataclass(frozen=True)
+class FeatureFailure:
+    """One feature failed to apply; the beam keeps the geometry it had before that cut."""
+
+    message: str
+
+
+BeamError = Union[BeamJoiningFailure, FeatureFailure]
+
+
+@dataclass(frozen=True)
+class BeamResult:
+    """One beam's outcome: its geometry when there is any, whether it is Live
+    or Stale, and the errors attached to it."""
+
+    mesh: Optional[Mesh]
     role: Optional[str]
+    live: bool
+    errors: tuple[BeamError, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
 class RunResult:
-    """Everything one Run produced, in Fixture beam order."""
+    """Everything one Run produced, in Fixture beam order.
+
+    `load_failure` is set only for the two outcomes that produce no geometry
+    at all (a syntax/import error, or a raise while the module's classes were
+    being defined); `beams` then holds one Stale, mesh-less `BeamResult` per
+    Fixture beam.
+    """
 
     beams: tuple[BeamResult, ...]
+    load_failure: Optional[Union[SyntaxFailure, LoadFailure]] = None

@@ -11,6 +11,7 @@ from typing import Optional, Sequence
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
 from .params import joint_params
+from .result import RunResult
 from .run import run
 from .viewport import DEFAULT_HOST, DEFAULT_PORT, Viewport
 
@@ -41,10 +42,24 @@ def _run(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
+    _report_result(result)
+
     viewport = Viewport.connect(host=args.host, port=args.port)
     viewport.push(result)
     viewport.show()
     return 0
+
+
+def _report_result(result: RunResult) -> None:
+    """Prints a Run's failures to stderr. A stopgap: how these reach the
+    editor as real diagnostics is issue 07's concern."""
+    if result.load_failure is not None:
+        print(f"error: {result.load_failure.message}", file=sys.stderr)
+        return
+    for beam in result.beams:
+        for error in beam.errors:
+            label = beam.role or "beam"
+            print(f"warning: {label}: {error.message}", file=sys.stderr)
 
 
 def _params(args: argparse.Namespace) -> int:
