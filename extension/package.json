@@ -50,9 +50,9 @@
         "jointEditor.viewportLocation": {
           "type": "string",
           "enum": ["browser", "editor", "none"],
-          "default": "browser",
+          "default": "editor",
           "enumDescriptions": [
-            "In your default external browser. The reliable option.",
+            "In your default external browser. The fallback when the Simple Browser webview cannot hold a WebSocket to the viewer.",
             "In a VS Code tab beside the Joint Module, via the built-in Simple Browser. Depends on that webview being able to hold a WebSocket to the viewer, which not every setup allows - if the tab renders but stays empty, use 'browser'.",
             "Nowhere automatically; open it yourself with 'Joint Editor: Open Viewport'."
           ],

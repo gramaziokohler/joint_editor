@@ -74,7 +74,7 @@ function viewportUrl(resource: vscode.Uri): string {
 type ViewportLocation = "editor" | "browser" | "none";
 
 function viewportLocation(resource: vscode.Uri): ViewportLocation {
-  return config(resource).get<ViewportLocation>("viewportLocation", "browser");
+  return config(resource).get<ViewportLocation>("viewportLocation", "editor");
 }
 
 /**

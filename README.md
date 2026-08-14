@@ -103,18 +103,19 @@ fit between them at any field of view. Your Fixture, your Joint Module and
 every `debug.show()` call stay in millimetres; only what crosses to the
 viewer is scaled.
 
-The beams appear as soon as the file opens, and the viewport opens in your
-browser. Reopen it any time with **Joint Editor: Open Viewport**.
+The beams appear as soon as the file opens, and the viewport opens in a VS
+Code tab beside the code, via the built-in Simple Browser. Reopen it any time
+with **Joint Editor: Open Viewport**.
 
 Exactly one viewport opens: the extension starts the bridge with
 `--no-browser` and does the opening itself, so the Python side never launches
 a second window of its own.
 
-`jointEditor.viewportLocation` moves it — `editor` puts it in a VS Code tab
-beside the code via the built-in Simple Browser, `none` leaves it to you. Be
-aware that `editor` depends on that webview being allowed to hold a WebSocket
-to the viewer, which not every setup permits; if the tab renders but stays
-empty, that's what happened, and `browser` is the way back.
+`jointEditor.viewportLocation` moves it — `browser` puts it in your default
+external browser, `none` leaves it to you. The default `editor` depends on
+the Simple Browser webview being allowed to hold a WebSocket to the viewer,
+which not every setup permits; if the tab renders but stays empty, that's
+what happened, and `browser` is the way back.
 
 Now start editing:
 
