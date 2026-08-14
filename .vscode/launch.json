@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Joint Editor extension",
+      "type": "extensionHost",
+      "request": "launch",
+      // The second argument is the folder the Extension Development Host
+      // opens. Without it that window starts with no workspace folder at
+      // all, which leaves the Python extension nothing to resolve an
+      // interpreter against - so the bridge never starts and the
+      // interpreter picker has nothing to pick for.
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extension",
+        "${workspaceFolder}/examples"
+      ],
+      "outFiles": ["${workspaceFolder}/extension/out/**/*.js"],
+      "preLaunchTask": "compile-extension"
+    }
+  ]
+}

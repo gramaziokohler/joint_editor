@@ -29,6 +29,7 @@ import traceback
 from typing import Any, Optional, Union
 
 import debug
+from compas.data import Data
 from compas_timber.elements import Beam
 from compas_timber.model import TimberModel
 
@@ -38,6 +39,7 @@ from .result import (
     BeamJoiningFailure,
     BeamResult,
     DebugMark,
+    DebugMarkFailure,
     FeatureFailure,
     LoadFailure,
     RefSideFrame,
@@ -49,13 +51,42 @@ from .result import (
 class _DebugCollector:
     """The `debug` package's `Sink` for one Run: appends every `debug.show()`
     call in the order it happened, so a label emitted twice yields two marks
-    (a sequence), not one."""
+    (a sequence), not one.
+
+    A call the viewport could not draw is diverted to `failures` instead of
+    `marks`. `debug.show()` deliberately takes `Any` - the package knows
+    nothing about viewports (ADR-0003) - so this is the first place that can
+    tell, and it has to: the viewport keys geometry by `.guid`, so a marked
+    string would raise mid-push and take every later mark down with it.
+    """
 
     def __init__(self) -> None:
         self.marks: list[DebugMark] = []
+        self.failures: list[DebugMarkFailure] = []
 
     def record(self, geometry: Any, label: str) -> None:
+        if not _is_drawable(geometry):
+            # The value is carried in the message rather than dropped: a
+            # developer marking an int wants to know what it was, and the
+            # editor is the only surface v1 has for that. The viewport strip
+            # this properly belongs on is `debug.value()`, which is v2.
+            self.failures.append(
+                DebugMarkFailure(
+                    message=(
+                        f"debug.show({label!r}) = {geometry!r} "
+                        f"({type(geometry).__name__} is not geometry, so it is reported here "
+                        f"rather than drawn; debug.value() is not in v1)"
+                    )
+                )
+            )
+            return
         self.marks.append(DebugMark(label=label, geometry=geometry))
+
+
+def _is_drawable(geometry: Any) -> bool:
+    """Whether the viewport can draw `geometry` at all - it identifies every
+    object by `.guid`, so anything without one cannot be sent."""
+    return isinstance(geometry, Data)
 
 
 def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
@@ -154,4 +185,8 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
             )
         )
 
-    return RunResult(beams=tuple(beam_results), debug_marks=tuple(collector.marks))
+    return RunResult(
+        beams=tuple(beam_results),
+        debug_marks=tuple(collector.marks),
+        debug_mark_failures=tuple(collector.failures),
+    )

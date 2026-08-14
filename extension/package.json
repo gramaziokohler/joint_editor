@@ -20,6 +20,13 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "commands": [
+      {
+        "command": "jointEditor.openViewport",
+        "title": "Open Viewport",
+        "category": "Joint Editor"
+      }
+    ],
     "configuration": {
       "title": "Joint Editor",
       "properties": {
@@ -39,6 +46,24 @@
           "type": "string",
           "default": ".fixture.json",
           "description": "Filename suffix identifying a Joint Module's paired Fixture, e.g. \"my_joint.py\" + \"my_joint.fixture.json\"."
+        },
+        "jointEditor.viewportLocation": {
+          "type": "string",
+          "enum": ["browser", "editor", "none"],
+          "default": "browser",
+          "enumDescriptions": [
+            "In your default external browser. The reliable option.",
+            "In a VS Code tab beside the Joint Module, via the built-in Simple Browser. Depends on that webview being able to hold a WebSocket to the viewer, which not every setup allows - if the tab renders but stays empty, use 'browser'.",
+            "Nowhere automatically; open it yourself with 'Joint Editor: Open Viewport'."
+          ],
+          "description": "Where the viewport opens after the first Run. Exactly one opens, wherever this points.",
+          "scope": "resource"
+        },
+        "jointEditor.pythonPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Interpreter used to run `joint_editor.server`, overriding the one selected via the Python extension. It must have both `joint_editor` and your working copy of `compas_timber` installed. Supports `${workspaceFolder}`. Leave empty to use the Python extension's selection.",
+          "scope": "resource"
         },
         "jointEditor.host": {
           "type": "string",

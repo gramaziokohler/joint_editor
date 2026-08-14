@@ -51,6 +51,13 @@ def diagnostics_from_result(result: RunResult) -> tuple[Diagnostic, ...]:
         for error in beam.errors:
             label = beam.role or "beam"
             diagnostics.append(Diagnostic(message=f"{label}: {error.message}", severity="warning"))
+
+    # A `debug.show()` the viewport can't draw is a warning, not a Run
+    # failure: the joint itself ran fine. Reported so the call is visibly
+    # ignored rather than silently.
+    for mark_failure in result.debug_mark_failures:
+        diagnostics.append(Diagnostic(message=mark_failure.message, severity="warning"))
+
     return tuple(diagnostics)
 
 

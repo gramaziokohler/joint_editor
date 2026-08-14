@@ -1,10 +1,16 @@
 import socket
 
 from compas.datastructures import Mesh
-from compas.geometry import Frame, Point
+from compas.geometry import Frame, Line, Plane, Point
 
 from joint_editor.result import BeamResult, DebugMark, RefSideFrame, RunResult
-from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL, GHOST_MATERIAL, Viewport, _server_listening
+from joint_editor.viewport import (
+    CAMERA_FOV,
+    DEBUG_MARK_POINT_MATERIAL,
+    GHOST_MATERIAL,
+    Viewport,
+    _server_listening,
+)
 
 
 class _FakeConnection:
@@ -15,6 +21,11 @@ class _FakeConnection:
         self.shown: list = []
         self.hidden_tags: list = []
         self.shown_tags: list = []
+        # Plain attributes standing in for the real connection's camera
+        # properties, so a test can read back what framing set.
+        self.camera_fov = None
+        self.camera_position = None
+        self.camera_target = None
 
     def add_geometry(self, geometry, material=None, metadata=None, actions=None):
         self.calls.append((geometry, material))
@@ -104,6 +115,52 @@ def test_every_ref_side_is_drawn_as_three_axis_lines_and_one_tag():
     assert len(connection.calls) == 1 + 3 * 6
     assert len(connection.tags) == 6
     assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
+
+
+def test_a_second_live_run_hides_the_first_runs_mesh():
+    """Otherwise the live loop looks frozen: `add_geometry` needs a unique
+    GUID and every Run builds a fresh mesh, so without hiding the old one
+    each edit stacks another copy of the beam into the scene and the new
+    geometry is buried inside the previous one."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    first, second = _mesh(), _mesh()
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=first, role="main_beam", live=True),)))
+    viewport.push(RunResult(beams=(BeamResult(mesh=second, role="main_beam", live=True),)))
+
+    assert connection.hidden == [first]
+
+
+def test_a_ghosted_mesh_is_not_hidden_by_its_own_push():
+    """Ghosting re-sends the same object under a new material, so hiding it
+    as 'the previous Run's mesh' would blank the beam it is meant to dim."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    mesh = _mesh()
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=mesh, role="main_beam", live=True),)))
+    viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False),)))
+
+    assert connection.calls[-1] == (mesh, GHOST_MATERIAL)
+    assert connection.hidden == []
+
+
+def test_a_second_run_hides_the_first_runs_ref_side_frames():
+    """3 axis lines x 6 sides per beam accumulate faster than anything else
+    on screen."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
+    lines_after_first = [geometry for geometry, _ in connection.calls if isinstance(geometry, Line)]
+    tags_after_first = list(connection.tags)
+
+    viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
+
+    assert connection.hidden_tags == tags_after_first
+    for line in lines_after_first:
+        assert any(line is hidden for hidden in connection.hidden)
 
 
 def test_ref_sides_are_drawn_even_for_a_stale_beam_with_no_mesh():
@@ -203,3 +260,108 @@ def test_show_debug_marks_shows_what_was_hidden():
 
     assert mark.geometry in connection.shown
     assert "candidate" in [tag.text for tag in connection.shown_tags]
+
+
+def test_a_plane_mark_is_drawn_as_a_finite_surface():
+    """A Plane is unbounded: it serializes and sends fine, then the viewer has
+    nothing to draw, so the mark reads as a bare floating label."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    plane = Plane(Point(0, 0, 0), [0, 0, 1])
+
+    viewport.push(RunResult(beams=(), debug_marks=(DebugMark(label="cut", geometry=plane),)))
+
+    drawn = [geometry for geometry, _ in connection.calls]
+    assert len(drawn) == 1
+    assert isinstance(drawn[0], Mesh)
+    assert drawn[0].number_of_faces() == 1
+    # The label still belongs at the plane's own point, not the patch's corner.
+    assert [tag.text for tag in connection.tags] == ["cut"]
+
+
+def test_a_frame_mark_is_drawn_as_a_finite_surface():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.push(
+        RunResult(beams=(), debug_marks=(DebugMark(label="ref", geometry=Frame.worldXY()),))
+    )
+
+    drawn = [geometry for geometry, _ in connection.calls]
+    assert isinstance(drawn[0], Mesh)
+
+
+def test_a_mesh_mark_is_drawn_as_handed_over():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    mesh = _mesh()
+
+    viewport.push(RunResult(beams=(), debug_marks=(DebugMark(label="m", geometry=mesh),)))
+
+    assert connection.calls[0][0] is mesh
+
+
+# --- Framing the camera --------------------------------------------------
+
+
+def _beam_mesh(length: float) -> Mesh:
+    """A box-ish mesh `length` long in x, standing in for a beam."""
+    return Mesh.from_polygons([[(0, 0, 0), (length, 0, 0), (length, 60, 0), (0, 60, 0)]])
+
+
+def test_the_first_push_frames_the_camera_on_the_geometry():
+    """The viewer's default camera sits ~22 units from the origin, while a
+    Fixture is in millimetres - so without framing the first thing anyone
+    sees is the inside of a beam."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=_beam_mesh(1000), role="main_beam", live=True),)))
+
+    assert connection.camera_fov == CAMERA_FOV
+    # Aimed at the middle of the beam, not the world origin.
+    assert connection.camera_target == Point(500, 30, 0)
+    # And far enough out to actually contain it.
+    assert connection.camera_position.distance_to_point(connection.camera_target) > 1000
+
+
+def test_framing_happens_once_and_then_leaves_the_camera_alone():
+    """Runs fire every 300 ms; re-framing each time would yank a view the
+    developer just set up."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=_beam_mesh(1000), role="main_beam", live=True),)))
+    first_position = connection.camera_position
+    connection.camera_position = "moved by the developer"
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=_beam_mesh(4000), role="main_beam", live=True),)))
+
+    assert connection.camera_position == "moved by the developer"
+    assert first_position is not None
+
+
+def test_a_bigger_model_is_framed_from_further_out():
+    positions = []
+    for length in (1000, 4000):
+        connection = _FakeConnection()
+        viewport = Viewport(connection, spawned=False)
+        viewport.push(
+            RunResult(beams=(BeamResult(mesh=_beam_mesh(length), role="main_beam", live=True),))
+        )
+        positions.append(connection.camera_position.distance_to_point(connection.camera_target))
+
+    assert positions[1] > positions[0]
+
+
+def test_a_run_with_no_geometry_does_not_frame_and_stays_unframed():
+    """Nothing to frame on, and framing must still happen on the first Run
+    that does produce geometry."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False),)))
+    assert connection.camera_position is None
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=_beam_mesh(1000), role="main_beam", live=True),)))
+    assert connection.camera_position is not None

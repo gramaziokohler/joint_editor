@@ -30,12 +30,13 @@ previous `push()` drew before adding this Run's.
 
 from __future__ import annotations
 
+import math
 import socket
 from typing import Optional
 
 from compas.colors import Color
 from compas.datastructures import Mesh
-from compas.geometry import Line, Point
+from compas.geometry import Frame, Line, Plane, Point, Vector
 from compas_threejs.materials import LineMaterial, Material, PointMaterial
 from compas_threejs.tag import TextTag
 from compas_threejs.viewer import App, Remote
@@ -64,6 +65,56 @@ DEBUG_MARK_COLOR = Color(1.0, 0.65, 0.0)
 DEBUG_MARK_MESH_MATERIAL = Material(color=DEBUG_MARK_COLOR)
 DEBUG_MARK_LINE_MATERIAL = LineMaterial(color=DEBUG_MARK_COLOR)
 DEBUG_MARK_POINT_MATERIAL = PointMaterial(color=DEBUG_MARK_COLOR)
+
+
+# `compas_threejs` defaults to a 60 degree FOV with the camera at
+# (8, -15, 15) looking at the origin - about 22 units out, which suits a
+# model a few units across. A Fixture is in millimetres, so its beams are
+# ~1000 units long and the default camera sits *inside* them: the beams read
+# as enormous and clip against the near plane. Both the framing and the
+# narrower FOV below exist to fix that; 40 degrees keeps a 1 m member from
+# looking wide-angle-distorted at a readable distance.
+CAMERA_FOV = 40.0
+
+# The direction the viewer's own default camera looks from, kept so a framed
+# view is the familiar three-quarter one, just at the right distance.
+CAMERA_DIRECTION = (8.0, -15.0, 15.0)
+
+# Breathing room around the model's bounding sphere.
+CAMERA_MARGIN = 1.3
+
+
+# How wide a square a `Plane` or `Frame` Debug Mark is drawn as. Fixed
+# rather than fitted to the model: a plane has no extent of its own, and a
+# constant keeps it readable next to the beams it usually cuts.
+DEBUG_PLANE_SIZE = 240.0
+
+
+def _drawable(geometry):
+    """The geometry actually sent to the viewer for a Debug Mark.
+
+    A `Plane` and a `Frame` are unbounded - they serialize and send happily,
+    and then the viewer has nothing it can draw, so the mark shows up as a
+    bare label floating in space. Both are given a finite square patch at
+    their origin, lying in the plane and oriented by its own axes, so the
+    mark reads as the surface it stands for. Everything else is drawn as
+    handed over.
+    """
+    if isinstance(geometry, Plane):
+        frame = Frame.from_plane(geometry)
+    elif isinstance(geometry, Frame):
+        frame = geometry
+    else:
+        return geometry
+
+    half = DEBUG_PLANE_SIZE / 2.0
+    corners = [
+        frame.point + frame.xaxis * -half + frame.yaxis * -half,
+        frame.point + frame.xaxis * half + frame.yaxis * -half,
+        frame.point + frame.xaxis * half + frame.yaxis * half,
+        frame.point + frame.xaxis * -half + frame.yaxis * half,
+    ]
+    return Mesh.from_vertices_and_faces([list(c) for c in corners], [[0, 1, 2, 3]])
 
 
 def _mark_material(geometry):
@@ -117,6 +168,8 @@ class Viewport:
         self._connection = connection
         self.spawned = spawned
         self._last_mesh_by_index: dict[int, Mesh] = {}
+        self._shown_beam_meshes: list[Mesh] = []
+        self._framed = False
         self._ref_side_lines: list[Line] = []
         self._ref_side_tags: list[TextTag] = []
         self._debug_mark_geometry: list = []
@@ -140,18 +193,76 @@ class Viewport:
         it, if any, is re-sent under `GHOST_MATERIAL` so it visibly dims
         rather than silently freezing; a beam that was never shown has
         nothing to ghost and is skipped.
+
+        The previous Run's meshes are hidden once this Run's are up. A Run
+        produces a *new* `Mesh` with a new GUID every time - `add_geometry`
+        requires a unique one - so without this every Run stacks another copy
+        of the beams into the scene, and the live loop looks frozen: the new
+        geometry is there, buried inside the old. Hiding after adding rather
+        than before keeps the scene from flickering empty between Runs. A
+        mesh re-sent as a ghost is deliberately not hidden - same object,
+        same GUID, so the viewer updates its material in place.
         """
+        previously_shown = self._shown_beam_meshes
+        shown: list[Mesh] = []
+
         for index, beam in enumerate(result.beams):
             if beam.mesh is not None:
                 self._last_mesh_by_index[index] = beam.mesh
                 self._connection.add_geometry(beam.mesh)
+                shown.append(beam.mesh)
             else:
                 stale_mesh = self._last_mesh_by_index.get(index)
                 if stale_mesh is not None:
                     self._connection.add_geometry(stale_mesh, material=GHOST_MATERIAL)
+                    shown.append(stale_mesh)
+
+        for mesh in previously_shown:
+            if not any(mesh is kept for kept in shown):
+                self._connection.hide_geometry(mesh)
+        self._shown_beam_meshes = shown
 
         self._push_ref_sides(result)
         self._push_debug_marks(result)
+
+        # First push only. After that the camera is the developer's - a Run
+        # firing every 300 ms must never yank a view they just set up.
+        if not self._framed:
+            self._framed = self.frame_camera(result)
+
+    def frame_camera(self, result: RunResult) -> bool:
+        """Points the camera at this Run's beams, from far enough out to see
+        all of them. Returns whether there was any geometry to frame.
+
+        A Fixture is in millimetres and the viewer's default camera is
+        positioned for a model a few units across, so without this the first
+        thing anyone sees is the inside of a beam. The model's bounding
+        sphere is fitted to the vertical FOV - `sin`, not `tan`, since it is
+        a sphere being fitted rather than a plane - and the camera placed
+        back along the viewer's own default view direction, so the result is
+        the familiar three-quarter view at a distance that suits the beams.
+        """
+        points = [
+            mesh.vertex_coordinates(vertex)
+            for mesh in self._shown_beam_meshes
+            for vertex in mesh.vertices()
+        ]
+        if not points:
+            return False
+
+        low = [min(p[axis] for p in points) for axis in range(3)]
+        high = [max(p[axis] for p in points) for axis in range(3)]
+        center = Point(*[(low[axis] + high[axis]) / 2.0 for axis in range(3)])
+        radius = max(math.dist(low, high) / 2.0, 1e-6)
+
+        distance = radius / math.sin(math.radians(CAMERA_FOV / 2.0)) * CAMERA_MARGIN
+        direction = Vector(*CAMERA_DIRECTION)
+        direction.unitize()
+
+        self._connection.camera_fov = CAMERA_FOV
+        self._connection.camera_target = center
+        self._connection.camera_position = center + direction * distance
+        return True
 
     def _push_ref_sides(self, result: RunResult) -> None:
         """Draws every beam's reference sides as oriented, indexed frames -
@@ -164,7 +275,17 @@ class Viewport:
         `TextTag`, a screen-space label that stays legible from any camera
         angle, lifted slightly off the face along its normal so it reads in
         front of the beam rather than embedded in it.
+
+        Like beam meshes, the previous Run's frames are hidden once this
+        Run's are up: every Run builds fresh `Line`s with fresh GUIDs, and
+        at 3 axes x 6 sides per beam they accumulate faster than anything
+        else on screen.
         """
+        previous_lines = self._ref_side_lines
+        previous_tags = self._ref_side_tags
+        self._ref_side_lines = []
+        self._ref_side_tags = []
+
         for beam in result.beams:
             for ref_side in beam.ref_sides:
                 frame = ref_side.frame
@@ -181,12 +302,19 @@ class Viewport:
                 self._connection.add_tag(tag)
                 self._ref_side_tags.append(tag)
 
+        for line in previous_lines:
+            self._connection.hide_geometry(line)
+        for tag in previous_tags:
+            self._connection.hide_tag(tag)
+
     def _push_debug_marks(self, result: RunResult) -> None:
         """Draws this Run's `DebugMark`s and hides every mark the previous
         `push()` drew, so a label absent this Run is absent from the
-        viewport rather than lingering (the property that sets Debug Marks
-        apart from beam meshes and ref-side frames, which are never
-        cleared). Each mark's own geometry is pushed as-is under a colour
+        viewport rather than lingering. Beam meshes and ref-side frames are
+        replaced the same way; what sets Debug Marks apart is that a Run
+        with none at all leaves nothing behind, whereas a beam with no
+        geometry this Run keeps its last mesh as a ghost. Each mark's own
+        geometry is pushed as-is under a colour
         distinct from a beam's own material, plus a `TextTag` carrying its
         label wherever `_mark_anchor` finds one to hang it off.
         """
@@ -198,8 +326,12 @@ class Viewport:
         self._debug_mark_tags = []
 
         for mark in result.debug_marks:
-            self._connection.add_geometry(mark.geometry, material=_mark_material(mark.geometry))
-            self._debug_mark_geometry.append(mark.geometry)
+            # Drawn as `_drawable` renders it, but anchored and coloured off
+            # what the Joint Module actually handed over - a Plane's label
+            # belongs at the plane's own point, not the patch's centroid.
+            drawable = _drawable(mark.geometry)
+            self._connection.add_geometry(drawable, material=_mark_material(drawable))
+            self._debug_mark_geometry.append(drawable)
 
             anchor = _mark_anchor(mark.geometry)
             if anchor is not None:
@@ -235,12 +367,17 @@ class Viewport:
         for tag in self._ref_side_tags:
             self._connection.show_tag(tag)
 
-    def show(self) -> None:
-        """Opens the viewport in a browser.
+    def show(self, *, open_browser: bool = True) -> None:
+        """Serves the viewport, optionally opening it in a browser.
 
         If this Viewport spawned its own server, blocks to keep serving it
         until interrupted - an already-running server it attached to instead
         keeps serving on its own after this process exits.
+
+        `open_browser=False` still serves; it just doesn't launch anything.
+        The extension uses that: it decides where the viewport goes (an
+        editor tab, by default), and a browser window opening from down here
+        as well would mean two viewports for one Run.
         """
         if self.spawned:
-            self._connection.start(show=True)
+            self._connection.start(show=open_browser)

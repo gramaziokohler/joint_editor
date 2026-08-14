@@ -1,0 +1,22 @@
+{
+  // This folder is what the Extension Development Host opens on F5 (see the
+  // repo root's .vscode/launch.json). It is a stand-in for a developer's own
+  // joint folder, so it needs an interpreter that has *both* `joint_editor`
+  // and `compas_timber` in it - which is the repo's own .venv, one level up.
+  //
+  // `jointEditor.pythonPath` is what the extension actually uses; the Python
+  // extension setting below just keeps this window's own Python tooling
+  // (Pylance, the status bar) pointed at the same place.
+  "jointEditor.pythonPath": "${workspaceFolder}/../.venv/bin/python",
+  "python.defaultInterpreterPath": "${workspaceFolder}/../.venv/bin/python",
+
+  // `debug` and `joint_editor` are editable installs of the import-hook kind
+  // (a `_editable_impl_*.pth` rather than a plain path entry), which Pylance
+  // cannot follow statically - so `import debug` reads as unresolved even
+  // though it imports fine at runtime. Pointing at the sources fixes the
+  // squiggle without changing what actually runs.
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/../src",
+    "${workspaceFolder}/../packages/joint-editor-debug/src"
+  ]
+}

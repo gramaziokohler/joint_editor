@@ -80,7 +80,7 @@ class Bridge:
     """Owns the one Worker and one Viewport this bridge process serves for
     its whole lifetime, plus the ghosting fuse's state across Runs."""
 
-    def __init__(self, host: str, port: int) -> None:
+    def __init__(self, host: str, port: int, open_browser: bool = True) -> None:
         self._worker = Worker(timeout=LIVE_LOOP_TIMEOUT)
         self._viewport = Viewport.connect(host=host, port=port)
         self._fuse_state = FuseState()
@@ -90,7 +90,13 @@ class Bridge:
         # instead, so that blocking call runs on a daemon thread. For the
         # attach case `show()` returns immediately - see its own docstring -
         # so the thread here just exits.
-        self._viewport_thread = threading.Thread(target=self._viewport.show, daemon=True)
+        #
+        # `open_browser=False` is what the extension passes: it puts the
+        # viewport where it wants it (an editor tab), and a browser window
+        # launching from here too would mean two viewports for one Run.
+        self._viewport_thread = threading.Thread(
+            target=lambda: self._viewport.show(open_browser=open_browser), daemon=True
+        )
         self._viewport_thread.start()
 
     def handle_run(self, request: dict) -> dict:
@@ -159,10 +165,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="joint-editor-server")
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Serve the viewport without launching a browser window - for a caller that shows it itself.",
+    )
     args = parser.parse_args(argv)
 
     protocol_out = _claim_protocol_stream()
-    bridge = Bridge(host=args.host, port=args.port)
+    bridge = Bridge(host=args.host, port=args.port, open_browser=not args.no_browser)
     protocol_out.write(json.dumps({"event": "ready"}) + "\n")
     protocol_out.flush()
     try:

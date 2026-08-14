@@ -13,7 +13,29 @@ interface PythonExtensionApi {
   };
 }
 
+/**
+ * `${workspaceFolder}` is expanded by VS Code in launch.json and tasks.json,
+ * but not in arbitrary settings - so a setting that wants to name a path
+ * relative to the workspace has to do it here.
+ */
+function expandWorkspaceFolder(value: string, resource: vscode.Uri): string {
+  const folder = vscode.workspace.getWorkspaceFolder(resource);
+  if (!folder) {
+    return value;
+  }
+  return value.replace(/\$\{workspaceFolder\}/g, folder.uri.fsPath);
+}
+
 export async function resolvePythonPath(resource: vscode.Uri): Promise<string> {
+  // An explicit override wins over everything. The Python extension cannot
+  // always resolve an interpreter - a window with no folder open being the
+  // usual case - and without an escape hatch there is then no way to tell
+  // the bridge which Python to use, and no diagnosis for why it won't start.
+  const override = vscode.workspace.getConfiguration("jointEditor", resource).get<string>("pythonPath");
+  if (override) {
+    return expandWorkspaceFolder(override, resource);
+  }
+
   const pythonExtension = vscode.extensions.getExtension<PythonExtensionApi>("ms-python.python");
   if (pythonExtension) {
     const api = pythonExtension.isActive ? pythonExtension.exports : await pythonExtension.activate();

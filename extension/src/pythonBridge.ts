@@ -34,6 +34,13 @@ interface PendingRequest {
   reject: (error: Error) => void;
 }
 
+/**
+ * The server only announces `ready` once it has spawned the Worker, which
+ * pays the slow geometry imports first - so this is a bound on a genuinely
+ * slow startup, not on a fast handshake.
+ */
+const STARTUP_TIMEOUT_MS = 60_000;
+
 export class PythonBridge implements vscode.Disposable {
   private readonly process: cp.ChildProcess;
   private readonly pending = new Map<number, PendingRequest>();
@@ -44,14 +51,29 @@ export class PythonBridge implements vscode.Disposable {
   constructor(pythonPath: string, args: string[], cwd: string, private readonly output: vscode.OutputChannel) {
     this.process = cp.spawn(pythonPath, ["-m", "joint_editor.server", ...args], { cwd });
 
+    // `ready` must have a failure path for every way startup can fail, or a
+    // bridge that never comes up leaves `waitUntilReady()` pending forever
+    // and wedges the extension silently - no diagnostic, no log, no retry.
     let resolveReady!: () => void;
-    this.ready = new Promise((resolve) => {
+    let rejectReady!: (error: Error) => void;
+    this.ready = new Promise((resolve, reject) => {
       resolveReady = resolve;
+      rejectReady = reject;
     });
+
+    const startupTimer = setTimeout(() => {
+      rejectReady(
+        new Error(`joint-editor bridge did not become ready within ${STARTUP_TIMEOUT_MS / 1000}s`),
+      );
+    }, STARTUP_TIMEOUT_MS);
+    const settleReady = (): void => {
+      clearTimeout(startupTimer);
+      resolveReady();
+    };
 
     if (this.process.stdout) {
       readline.createInterface({ input: this.process.stdout }).on("line", (line) => {
-        this.handleLine(line, resolveReady);
+        this.handleLine(line, settleReady);
       });
     }
 
@@ -61,7 +83,14 @@ export class PythonBridge implements vscode.Disposable {
 
     this.process.on("exit", (code, signal) => {
       this.output.appendLine(`[joint-editor] bridge process exited (code=${code}, signal=${signal})`);
-      const error = new Error("joint-editor bridge process exited");
+      clearTimeout(startupTimer);
+      const error = new Error(
+        `joint-editor bridge process exited (code=${code}, signal=${signal}). ` +
+          `Is 'joint_editor' installed in the interpreter selected in VS Code (${pythonPath})?`,
+      );
+      // A no-op once `ready` has settled; the message only reaches anyone
+      // when the process died before ever announcing itself.
+      rejectReady(error);
       for (const request of this.pending.values()) {
         request.reject(error);
       }
@@ -70,6 +99,8 @@ export class PythonBridge implements vscode.Disposable {
 
     this.process.on("error", (error) => {
       this.output.appendLine(`[joint-editor] failed to start bridge: ${error.message}`);
+      clearTimeout(startupTimer);
+      rejectReady(error);
     });
   }
 

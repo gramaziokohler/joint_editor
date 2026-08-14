@@ -1,0 +1,243 @@
+# Joint Editor
+
+A VS Code extension for writing new `compas_timber` joints, with a live loop:
+you edit the Python file, and the beam geometry it produces redraws in a
+browser window as you type. No reinstalling, no restarting Grasshopper.
+
+What comes out is ordinary source code — a Python module you can drop into an
+installable package.
+
+## The two files you work with
+
+- **Joint Module** — `my_joint.py`, a normal Python file with one `Joint`
+  subclass in it. This is the thing you're writing.
+- **Fixture** — `my_joint.fixture.json`, sitting next to it. Plain data: the
+  beams to test against, which beam plays which role (`main_beam`,
+  `cross_beam`, …), and any other values the joint's `__init__` takes. There is
+  no UI for it in v1 — you edit the JSON, and a schema file next to it gives
+  you completion in the editor.
+
+Every draw is one **Run**: the module plus the fixture in, geometry out.
+Nothing is remembered between Runs, so a Run that crashes costs nothing.
+
+## How it fits together
+
+```
+VS Code extension  ──stdio JSON──>  joint_editor.server  ──>  Worker process
+   (TypeScript)                          (Python)              (runs the joint)
+        │                                    │
+   diagnostics                            pushes geometry
+   in the editor                             │
+                                             v
+                                     browser viewport
+                                     (compas_threejs)
+```
+
+- **Extension** ([extension/src/](extension/src/)) — deliberately thin. It
+  watches your unsaved buffer, waits for you to stop typing (300 ms), sends the
+  text over, and shows whatever errors come back as red squiggles. It decides
+  nothing else.
+- **Server** ([src/joint_editor/server.py](src/joint_editor/server.py)) — a
+  long-lived Python process the extension talks to over its stdin/stdout, one
+  JSON object per line. All the real decisions live here.
+- **Worker** ([src/joint_editor/worker.py](src/joint_editor/worker.py)) — a
+  separate OS process that actually runs your joint. It pays the slow geometry
+  imports once, and since it holds no state, it can be killed and restarted at
+  any time — which it is, so a hang or a segfault in your code is just a stale
+  frame on screen, not a dead tool.
+- **Viewport** ([src/joint_editor/viewport.py](src/joint_editor/viewport.py)) —
+  pushes the resulting meshes to a `compas_threejs` window in the browser. If a
+  Run produces no geometry for a beam, the last good one stays on screen,
+  greyed out, so you can see it's out of date.
+- **`debug` package** ([packages/joint-editor-debug/](packages/joint-editor-debug/))
+  — `debug.show(geometry, "label")` from inside your joint draws that geometry
+  in the viewport. Outside the tool the call does nothing, so the line can stay
+  in the file you ship.
+
+The reasoning behind each of these choices is written down in
+[docs/adr/](docs/adr/). What's in and out of the first version is in
+[docs/v1-scope.md](docs/v1-scope.md), and the vocabulary is in
+[CONTEXT.md](CONTEXT.md).
+
+## Install
+
+You need Python 3.10+, [uv](https://docs.astral.sh/uv/), Node.js, and VS Code.
+
+```bash
+git clone <this repo>
+cd joint_editor
+uv sync                     # Python side, including the debug package
+cd extension && npm install # TypeScript side; F5 compiles it for you later
+```
+
+Note that `compas_timber` is installed straight from git, not PyPI — see
+[ADR-0009](docs/adr/0009-upstream-dependency-policy.md) for why.
+
+## Quick start
+
+A Starter ships in [examples/](examples/), so there's nothing to write before
+you can see the loop run. From the terminal:
+
+```bash
+uv run joint-editor run examples/starter_t_butt.py examples/starter_t_butt.fixture.json
+```
+
+A browser window opens with two beams: `main_beam` butted against the face of
+`cross_beam`.
+
+To get the live loop instead, open **this repo's root folder** in VS Code and
+press F5. A second window opens — the Extension Development Host — already
+showing [examples/](examples/), with the extension loaded and the interpreter
+pinned by [examples/.vscode/settings.json](examples/.vscode/settings.json).
+Open [examples/starter_t_butt.py](examples/starter_t_butt.py) there.
+
+The camera frames itself on the beams on the first Run and is yours after
+that — Runs fire every 300 ms, so re-framing on each one would fight you
+every time you moved the view.
+
+The beams appear as soon as the file opens, and the viewport opens in your
+browser. Reopen it any time with **Joint Editor: Open Viewport**.
+
+Exactly one viewport opens: the extension starts the bridge with
+`--no-browser` and does the opening itself, so the Python side never launches
+a second window of its own.
+
+`jointEditor.viewportLocation` moves it — `editor` puts it in a VS Code tab
+beside the code via the built-in Simple Browser, `none` leaves it to you. Be
+aware that `editor` depends on that webview being allowed to hold a WebSocket
+to the viewer, which not every setup permits; if the tab renders but stays
+empty, that's what happened, and `browser` is the way back.
+
+Now start editing:
+
+- Change `"setback"` in
+  [examples/starter_t_butt.fixture.json](examples/starter_t_butt.fixture.json)
+  and save. The main beam's cut slides back, opening a gap.
+- Uncomment the `debug.show()` line in the module. The cutting plane appears
+  in the viewport as a labelled square patch. `debug.show()` draws geometry;
+  a `Plane` or `Frame` is drawn as a finite patch at its origin, since
+  neither has any extent of its own. Marking a plain value instead — an int,
+  a string — reports it in the Problems panel rather than the viewport, as
+  drawing values is `debug.value()` and that is v2.
+- Break something on purpose — misspell `cutting_plane`, or `raise` inside
+  `add_features()`. The error lands as a red squiggle and the last good
+  geometry greys out rather than vanishing.
+
+To start your own joint, copy **both** files somewhere and rename the class.
+The pair is the unit: `my_joint.py` needs `my_joint.fixture.json` beside it,
+or the extension leaves the file alone (see [Fixtures](#fixtures)).
+
+### Which interpreter
+
+The extension runs `joint_editor` under whichever interpreter you've selected
+in VS Code, so that the joint runs against *your* working copy of
+`compas_timber` — that's the point, since you may be editing that too.
+
+The catch: that interpreter needs **both** packages. Selecting a compas_timber
+checkout's own `.venv`, which has no `joint_editor` in it, fails with
+`ModuleNotFoundError` in the "Joint Editor" output channel. Install joint_editor
+into the venv you want to use:
+
+```bash
+uv pip install --python /path/to/other/.venv/bin/python -e /path/to/joint_editor
+```
+
+If the Python extension can't resolve an interpreter — most often in a window
+with no folder open — name one directly instead, and skip the picker
+altogether:
+
+```json
+"jointEditor.pythonPath": "${workspaceFolder}/../.venv/bin/python"
+```
+
+That setting wins over the Python extension's selection when set. It's what
+[examples/.vscode/settings.json](examples/.vscode/settings.json) uses so that
+F5 works without any interpreter fiddling.
+
+### Fixtures
+
+A Python file is only treated as a Joint Module if a Fixture sits next to it,
+matching by name (`my_joint.py` → `my_joint.fixture.json`, configurable via
+`jointEditor.fixtureSuffix`). Every other Python file in the workspace is
+ignored — which is what stops the extension from firing on the whole of
+`compas_timber` when you have its source open.
+
+v1 has no UI for authoring a Fixture: it's data, not code
+([ADR-0011](docs/adr/0011-the-fixture-is-data-not-code.md)), and you edit it as
+JSON. [examples/fixture.schema.json](examples/fixture.schema.json) gives you
+completion and validation in the editor via the `$schema` key.
+
+## Run it from the terminal
+
+No VS Code needed. Write a module and a fixture:
+
+```python
+# my_joint.py
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    pass
+```
+
+```json
+// my_joint.fixture.json
+{
+  "beams": [
+    {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 60, "height": 120},
+    {"centerline": [[500, 0, 0], [500, 1000, 0]], "width": 60, "height": 120}
+  ],
+  "role_bindings": {"main_beam": 0, "cross_beam": 1}
+}
+```
+
+Then:
+
+```bash
+uv run joint-editor run my_joint.py my_joint.fixture.json
+```
+
+A browser window opens with the beams. Errors are printed to the terminal.
+
+To see which of the joint's parameters you can set from the fixture:
+
+```bash
+uv run joint-editor params my_joint.py my_joint.fixture.json
+```
+
+## Run it in VS Code
+
+The extension isn't packaged yet, so run it from source:
+
+1. Open this repo's root folder in VS Code.
+2. Press F5, or pick **Run Joint Editor extension** in the Run and Debug panel.
+   That compiles the TypeScript and opens a second VS Code window — the
+   Extension Development Host — with the extension loaded.
+3. In that second window, open a folder holding your `my_joint.py` and
+   `my_joint.fixture.json`, and open the Python file.
+4. Start typing. The browser viewport updates when you pause; saving the
+   fixture re-runs too.
+
+The `[Extension Development Host]` window is the one to work in — the first
+window is just the debugger. Extension logs go to its Output panel, under
+"Joint Editor". If you change the TypeScript, press F5 again — each launch
+recompiles first.
+
+The extension uses whichever Python interpreter you've selected in VS Code (via
+the Python extension), so it runs against *your* working copy of
+`compas_timber` — the point being that you can edit that too, and see it.
+
+Settings live under `jointEditor.*`: typing debounce, how long a failure has to
+last before the geometry greys out, the fixture filename suffix, and the
+viewport host and port.
+
+## Tests
+
+```bash
+uv run pytest
+uv run mypy src
+cd extension && npm run typecheck
+```
+
+The Python side is tested; the extension deliberately isn't — there's little in
+it to test.

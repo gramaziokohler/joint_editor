@@ -60,6 +60,21 @@ class FeatureFailure:
     message: str
 
 
+@dataclass(frozen=True)
+class DebugMarkFailure:
+    """A `debug.show()` call the viewport cannot draw - a string, a number,
+    anything that is not COMPAS geometry.
+
+    Caught here rather than at draw time because the viewport's
+    `add_geometry` reads `geometry.guid` and raises on anything without one,
+    which would abort the whole push and silently drop every mark after it.
+    Reported as a warning so the call is visibly ignored rather than
+    invisibly so; marking a *value* is `debug.value()`, which is v2.
+    """
+
+    message: str
+
+
 BeamError = Union[BeamJoiningFailure, FeatureFailure]
 
 
@@ -117,3 +132,4 @@ class RunResult:
     beams: tuple[BeamResult, ...]
     load_failure: Optional[Union[SyntaxFailure, LoadFailure, WorkerDeath]] = None
     debug_marks: tuple[DebugMark, ...] = field(default_factory=tuple)
+    debug_mark_failures: tuple[DebugMarkFailure, ...] = field(default_factory=tuple)

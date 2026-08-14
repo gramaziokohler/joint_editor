@@ -269,3 +269,39 @@ def test_debug_marks_are_empty_when_the_module_fails_to_load():
     result = run(SYNTAX_ERROR_SOURCE, t_fixture())
 
     assert result.debug_marks == ()
+
+
+# --- Debug Marks the viewport cannot draw -------------------------------
+
+NON_GEOMETRY_MARK_SOURCE = """
+from compas.geometry import Point
+from compas_timber.connections import TButtJoint
+
+import debug
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        debug.show(Point(0, 0, 0), "before")
+        debug.show("just a string", "a-value")
+        debug.show(Point(1, 1, 1), "after")
+"""
+
+
+def test_a_non_geometry_mark_does_not_take_the_later_marks_with_it():
+    """The viewport identifies geometry by `.guid`, so a marked string raises
+    mid-push and drops every mark after it. Rejecting it here keeps one bad
+    call from costing the whole Run's debug output."""
+    result = run(NON_GEOMETRY_MARK_SOURCE, t_fixture())
+
+    assert [mark.label for mark in result.debug_marks] == ["before", "after"]
+
+
+def test_a_non_geometry_mark_is_reported_rather_than_dropped_silently():
+    result = run(NON_GEOMETRY_MARK_SOURCE, t_fixture())
+
+    assert len(result.debug_mark_failures) == 1
+    message = result.debug_mark_failures[0].message
+    assert "a-value" in message
+    assert "str" in message
