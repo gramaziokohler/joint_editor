@@ -95,6 +95,14 @@ The camera frames itself on the beams on the first Run and is yours after
 that — Runs fire every 300 ms, so re-framing on each one would fight you
 every time you moved the view.
 
+Geometry is drawn scaled into the viewer's world (`VIEWER_SCALE` in
+[viewport.py](src/joint_editor/viewport.py) — millimetres in, metres out).
+`compas_threejs` hardcodes its camera's near and far planes at 0.1 and 1000
+with no way to set them, and a Fixture-sized model in millimetres does not
+fit between them at any field of view. Your Fixture, your Joint Module and
+every `debug.show()` call stay in millimetres; only what crosses to the
+viewer is scaled.
+
 The beams appear as soon as the file opens, and the viewport opens in your
 browser. Reopen it any time with **Joint Editor: Open Viewport**.
 

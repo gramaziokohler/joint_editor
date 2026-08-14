@@ -1,11 +1,14 @@
+import math
 import socket
 
+import pytest
 from compas.datastructures import Mesh
 from compas.geometry import Frame, Line, Plane, Point
 
 from joint_editor.result import BeamResult, DebugMark, RefSideFrame, RunResult
 from joint_editor.viewport import (
     CAMERA_FOV,
+    VIEWER_SCALE,
     DEBUG_MARK_POINT_MATERIAL,
     GHOST_MATERIAL,
     Viewport,
@@ -57,7 +60,14 @@ def test_a_live_beams_mesh_is_pushed_without_a_ghost_material():
 
     viewport.push(RunResult(beams=(BeamResult(mesh=mesh, role="main_beam", live=True),)))
 
-    assert connection.calls == [(mesh, None)]
+    (sent, material), = connection.calls
+    assert material is None
+    # A scaled copy, never the Run's own geometry: a Run is pure, and the
+    # viewer's camera cannot hold a model in millimetres (see VIEWER_SCALE).
+    assert sent is not mesh
+    assert sent.vertex_coordinates(1) == pytest.approx(
+        [c * VIEWER_SCALE for c in mesh.vertex_coordinates(1)]
+    )
 
 
 def test_a_stale_beam_re_sends_its_last_mesh_ghosted():
@@ -68,7 +78,11 @@ def test_a_stale_beam_re_sends_its_last_mesh_ghosted():
     viewport.push(RunResult(beams=(BeamResult(mesh=mesh, role="main_beam", live=True),)))
     viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False),)))
 
-    assert connection.calls[-1] == (mesh, GHOST_MATERIAL)
+    # The same object the viewer was already shown, re-sent dimmed - so the
+    # viewer updates its material rather than adding a second copy.
+    sent, material = connection.calls[-1]
+    assert sent is connection.calls[0][0]
+    assert material == GHOST_MATERIAL
 
 
 def test_a_beam_stale_before_it_ever_had_geometry_is_skipped():
@@ -129,7 +143,7 @@ def test_a_second_live_run_hides_the_first_runs_mesh():
     viewport.push(RunResult(beams=(BeamResult(mesh=first, role="main_beam", live=True),)))
     viewport.push(RunResult(beams=(BeamResult(mesh=second, role="main_beam", live=True),)))
 
-    assert connection.hidden == [first]
+    assert connection.hidden == [connection.calls[0][0]]
 
 
 def test_a_ghosted_mesh_is_not_hidden_by_its_own_push():
@@ -142,7 +156,7 @@ def test_a_ghosted_mesh_is_not_hidden_by_its_own_push():
     viewport.push(RunResult(beams=(BeamResult(mesh=mesh, role="main_beam", live=True),)))
     viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False),)))
 
-    assert connection.calls[-1] == (mesh, GHOST_MATERIAL)
+    assert connection.calls[-1][1] == GHOST_MATERIAL
     assert connection.hidden == []
 
 
@@ -206,7 +220,9 @@ def test_a_debug_mark_is_pushed_labelled_and_distinguishable_from_beam_geometry(
 
     viewport.push(RunResult(beams=(), debug_marks=(mark,)))
 
-    assert connection.calls == [(mark.geometry, DEBUG_MARK_POINT_MATERIAL)]
+    (sent, material), = connection.calls
+    assert material == DEBUG_MARK_POINT_MATERIAL
+    assert list(sent) == pytest.approx([1 * VIEWER_SCALE, 2 * VIEWER_SCALE, 3 * VIEWER_SCALE])
     assert [tag.text for tag in connection.tags] == ["candidate"]
 
 
@@ -245,7 +261,7 @@ def test_hide_debug_marks_hides_only_debug_marks_not_beam_or_ref_side_geometry()
 
     viewport.hide_debug_marks()
 
-    assert connection.hidden == [mark.geometry]
+    assert connection.hidden == [connection.calls[-1][0]]
     assert not any(g is beam.mesh for g in connection.hidden)
 
 
@@ -258,7 +274,7 @@ def test_show_debug_marks_shows_what_was_hidden():
 
     viewport.show_debug_marks()
 
-    assert mark.geometry in connection.shown
+    assert connection.calls[-1][0] in connection.shown
     assert "candidate" in [tag.text for tag in connection.shown_tags]
 
 
@@ -291,14 +307,20 @@ def test_a_frame_mark_is_drawn_as_a_finite_surface():
     assert isinstance(drawn[0], Mesh)
 
 
-def test_a_mesh_mark_is_drawn_as_handed_over():
+def test_a_mesh_mark_is_drawn_as_the_mesh_it_was_given():
+    """Not converted into anything, just scaled - unlike a Plane or Frame."""
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
     mesh = _mesh()
 
     viewport.push(RunResult(beams=(), debug_marks=(DebugMark(label="m", geometry=mesh),)))
 
-    assert connection.calls[0][0] is mesh
+    sent = connection.calls[0][0]
+    assert isinstance(sent, Mesh)
+    assert sent.number_of_faces() == mesh.number_of_faces()
+    assert sent.vertex_coordinates(1) == pytest.approx(
+        [c * VIEWER_SCALE for c in mesh.vertex_coordinates(1)]
+    )
 
 
 # --- Framing the camera --------------------------------------------------
@@ -319,10 +341,10 @@ def test_the_first_push_frames_the_camera_on_the_geometry():
     viewport.push(RunResult(beams=(BeamResult(mesh=_beam_mesh(1000), role="main_beam", live=True),)))
 
     assert connection.camera_fov == CAMERA_FOV
-    # Aimed at the middle of the beam, not the world origin.
-    assert connection.camera_target == Point(500, 30, 0)
+    # Aimed at the middle of the beam, not the world origin - in viewer units.
+    assert list(connection.camera_target) == pytest.approx([0.5, 0.03, 0.0])
     # And far enough out to actually contain it.
-    assert connection.camera_position.distance_to_point(connection.camera_target) > 1000
+    assert connection.camera_position.distance_to_point(connection.camera_target) > 1.0
 
 
 def test_framing_happens_once_and_then_leaves_the_camera_alone():
@@ -365,3 +387,44 @@ def test_a_run_with_no_geometry_does_not_frame_and_stays_unframed():
 
     viewport.push(RunResult(beams=(BeamResult(mesh=_beam_mesh(1000), role="main_beam", live=True),)))
     assert connection.camera_position is not None
+
+
+# The frontend builds its camera as `PerspectiveCamera(60, aspect, 0.1, 1000)`
+# and exposes no message to change either plane, so anything drawn has to fit
+# between them or it is clipped away at some camera angle.
+VIEWER_NEAR = 0.1
+VIEWER_FAR = 1000.0
+
+
+def test_a_fixture_sized_model_fits_inside_the_viewers_clipping_planes():
+    """The regression this whole VIEWER_SCALE exists for.
+
+    Drawn in millimetres, a 1 m beam sits ~2200 units from a camera framing
+    it - twice past the 1000 unit far plane - so the beams vanish or clip
+    apart depending on where the camera is. Drawn in metres they sit
+    comfortably between near and far.
+    """
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    # The Starter's own geometry: a 1000 mm beam, 600 mm deep, 120 mm tall.
+    beam = Mesh.from_polygons([[(0, 0, 0), (1000, 0, 0), (1000, 600, 120), (0, 600, 120)]])
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=beam, role="main_beam", live=True),)))
+
+    camera = connection.camera_position
+    sent = connection.calls[0][0]
+    distances = [
+        camera.distance_to_point(Point(*sent.vertex_coordinates(v))) for v in sent.vertices()
+    ]
+
+    assert min(distances) > VIEWER_NEAR
+    assert max(distances) < VIEWER_FAR
+
+
+def test_drawn_in_millimetres_that_model_would_be_clipped():
+    """Pins down that the scale is doing the work, not the framing distance."""
+    beam_radius_mm = 585.0
+    fov_half = math.radians(CAMERA_FOV / 2.0)
+    distance_mm = beam_radius_mm / math.sin(fov_half) * 1.3
+
+    assert distance_mm + beam_radius_mm > VIEWER_FAR

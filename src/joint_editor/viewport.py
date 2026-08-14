@@ -36,7 +36,7 @@ from typing import Optional
 
 from compas.colors import Color
 from compas.datastructures import Mesh
-from compas.geometry import Frame, Line, Plane, Point, Vector
+from compas.geometry import Frame, Line, Plane, Point, Scale, Vector
 from compas_threejs.materials import LineMaterial, Material, PointMaterial
 from compas_threejs.tag import TextTag
 from compas_threejs.viewer import App, Remote
@@ -67,13 +67,28 @@ DEBUG_MARK_LINE_MATERIAL = LineMaterial(color=DEBUG_MARK_COLOR)
 DEBUG_MARK_POINT_MATERIAL = PointMaterial(color=DEBUG_MARK_COLOR)
 
 
-# `compas_threejs` defaults to a 60 degree FOV with the camera at
-# (8, -15, 15) looking at the origin - about 22 units out, which suits a
-# model a few units across. A Fixture is in millimetres, so its beams are
-# ~1000 units long and the default camera sits *inside* them: the beams read
-# as enormous and clip against the near plane. Both the framing and the
-# narrower FOV below exist to fix that; 40 degrees keeps a 1 m member from
-# looking wide-angle-distorted at a readable distance.
+# Everything is drawn scaled into the viewer's world, and this is not
+# cosmetic - it is what makes the model visible at all.
+#
+# `compas_threejs`'s frontend builds its camera as
+# `PerspectiveCamera(60, aspect, 0.1, 1000)`: near and far are baked in, and
+# no scene message exposes them. A Fixture is in millimetres, so a beam is
+# ~1000 units long and its bounding sphere ~585. Framing a sphere of radius
+# r needs the camera at r/sin(fov/2) >= r, putting the far side of the model
+# at >= 2r - past the 1000 unit far plane at any FOV. That is the clipping:
+# not a field of view that is too narrow, a model too big for the world it
+# is drawn in.
+#
+# Drawing in metres puts a Fixture-sized model about 1 unit across, which is
+# what that camera is built for. Nothing else is affected: this is the only
+# place geometry crosses into the viewer (ADR-0010), and the Run's own
+# geometry is never touched - a scaled copy is what gets sent.
+VIEWER_SCALE = 0.001
+
+
+# `compas_threejs` defaults to a 60 degree FOV, wide enough that a member
+# filling the frame reads as distorted; 40 is calmer at the framing distance
+# below.
 CAMERA_FOV = 40.0
 
 # The direction the viewer's own default camera looks from, kept so a framed
@@ -167,6 +182,7 @@ class Viewport:
     def __init__(self, connection, *, spawned: bool):
         self._connection = connection
         self.spawned = spawned
+        self._to_viewer = Scale.from_factors([VIEWER_SCALE] * 3)
         self._last_mesh_by_index: dict[int, Mesh] = {}
         self._shown_beam_meshes: list[Mesh] = []
         self._framed = False
@@ -174,6 +190,20 @@ class Viewport:
         self._ref_side_tags: list[TextTag] = []
         self._debug_mark_geometry: list = []
         self._debug_mark_tags: list[TextTag] = []
+
+    def _scaled(self, geometry):
+        """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
+
+        A copy, never in place: the `RunResult` this came from is shared with
+        the diagnostics path and with the next Run's ghosting, and a Run is
+        pure (ADR-0002). Note the copy carries a new GUID, so whatever gets
+        sent must be what is remembered for hiding and ghosting later - not
+        the original.
+        """
+        return geometry.transformed(self._to_viewer)
+
+    def _scaled_point(self, point: Point) -> Point:
+        return point.transformed(self._to_viewer)
 
     @classmethod
     def connect(cls, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> "Viewport":
@@ -208,9 +238,12 @@ class Viewport:
 
         for index, beam in enumerate(result.beams):
             if beam.mesh is not None:
-                self._last_mesh_by_index[index] = beam.mesh
-                self._connection.add_geometry(beam.mesh)
-                shown.append(beam.mesh)
+                # The scaled copy is what is remembered, so a later ghost
+                # re-sends the object the viewer already knows.
+                mesh = self._scaled(beam.mesh)
+                self._last_mesh_by_index[index] = mesh
+                self._connection.add_geometry(mesh)
+                shown.append(mesh)
             else:
                 stale_mesh = self._last_mesh_by_index.get(index)
                 if stale_mesh is not None:
@@ -290,15 +323,16 @@ class Viewport:
             for ref_side in beam.ref_sides:
                 frame = ref_side.frame
                 origin = frame.point
-                x_line = Line(origin, origin + frame.xaxis * REF_SIDE_AXIS_LENGTH)
-                y_line = Line(origin, origin + frame.yaxis * REF_SIDE_AXIS_LENGTH)
-                z_line = Line(origin, origin + frame.zaxis * REF_SIDE_AXIS_LENGTH)
+                x_line = self._scaled(Line(origin, origin + frame.xaxis * REF_SIDE_AXIS_LENGTH))
+                y_line = self._scaled(Line(origin, origin + frame.yaxis * REF_SIDE_AXIS_LENGTH))
+                z_line = self._scaled(Line(origin, origin + frame.zaxis * REF_SIDE_AXIS_LENGTH))
                 self._connection.add_geometry(x_line, material=X_AXIS_MATERIAL)
                 self._connection.add_geometry(y_line, material=Y_AXIS_MATERIAL)
                 self._connection.add_geometry(z_line, material=Z_AXIS_MATERIAL)
                 self._ref_side_lines.extend((x_line, y_line, z_line))
 
-                tag = TextTag(point=origin + frame.zaxis * (REF_SIDE_AXIS_LENGTH * 0.25), text=str(ref_side.index))
+                tag_point = self._scaled_point(origin + frame.zaxis * (REF_SIDE_AXIS_LENGTH * 0.25))
+                tag = TextTag(point=tag_point, text=str(ref_side.index))
                 self._connection.add_tag(tag)
                 self._ref_side_tags.append(tag)
 
@@ -329,13 +363,16 @@ class Viewport:
             # Drawn as `_drawable` renders it, but anchored and coloured off
             # what the Joint Module actually handed over - a Plane's label
             # belongs at the plane's own point, not the patch's centroid.
-            drawable = _drawable(mark.geometry)
+            drawable = self._scaled(_drawable(mark.geometry))
             self._connection.add_geometry(drawable, material=_mark_material(drawable))
             self._debug_mark_geometry.append(drawable)
 
+            # Anchored off what the Joint Module handed over, then scaled -
+            # a Plane's label belongs at the plane's own point, which the
+            # square patch standing in for it no longer carries.
             anchor = _mark_anchor(mark.geometry)
             if anchor is not None:
-                tag = TextTag(point=anchor, text=mark.label)
+                tag = TextTag(point=self._scaled_point(anchor), text=mark.label)
                 self._connection.add_tag(tag)
                 self._debug_mark_tags.append(tag)
 
