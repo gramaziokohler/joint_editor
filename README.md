@@ -228,17 +228,72 @@ The extension isn't packaged yet, so run it from source:
    fixture re-runs too.
 
 The `[Extension Development Host]` window is the one to work in — the first
-window is just the debugger. Extension logs go to its Output panel, under
-"Joint Editor". If you change the TypeScript, press F5 again — each launch
-recompiles first.
+window is just the debugger. If you change the TypeScript, press F5 again —
+each launch recompiles first.
+
+### Logs
+
+Both halves of the loop log to one place. The extension's own lines, and every
+line the Python bridge writes to stderr — its `logging` output *and* the
+banners its dependencies print — go to the **Joint Editor** output channel in
+the Extension Development Host window (**Joint Editor: Show Log** opens it),
+and to a file:
+
+```bash
+tail -f .joint-editor/extension.log
+```
+
+That file is what the F5 launch config points `JOINT_EDITOR_LOG_FILE` at, so it
+exists whenever you're debugging, with no setup — one file, in the order things
+actually happened, greppable and pasteable into a bug report. There's a
+`tail-extension-log` task that runs the command above. It's appended to across
+sessions and rotated once past 5 MB.
+
+That launch also sets `JOINT_EDITOR_LOG_LEVEL=DEBUG`, which turns on per-Run
+detail in the extension (request/response timings) and in Python (Worker
+spawns and kills, individual diagnostics), plus `INFO` from the viewer stack.
+Unset, it defaults to `INFO`: one line per Run, and third-party warnings and
+errors but not their chatter.
+
+#### The Debug Console's lines too
+
+The first window's **Debug Console** carries a third stream, which is neither
+of the above: the console of the extension host process — shared by *every*
+extension in that window, so most of it is other extensions and VS Code
+itself. It's real output that nothing else records next to ours:
+
+```
+Document .../starter_t_butt.py not found in AST tracker
+Encountered Error: TypeError: Missing dataLength in event
+Failed to fetch remote embeddings cache from https://embeddings.vscode-cdn.net/...
+```
+
+`JOINT_EDITOR_CAPTURE_CONSOLE=1` — set by the F5 launch — folds it into the
+same file, tagged `[exthost]`, so it interleaves with the Runs it happened
+around. That's the point: the tag is also how you get rid of it again.
+
+```bash
+grep -v '\[exthost\]' .joint-editor/extension.log   # just the loop
+grep    '\[exthost\]' .joint-editor/extension.log   # just the surroundings
+```
+
+It works by replacing the global `console` object, which every extension in
+the window shares — so it's off unless asked for, and it always calls the
+original through, leaving the Debug Console itself unchanged. Two blind spots:
+anything logged before this extension activates (`onLanguage:python`), and
+anything written straight to the process's stdout or stderr. Outside an F5
+session, `jointEditor.captureExtensionHostConsole` turns it on.
+
+Outside an F5 session there's no log file unless you ask for one — set
+`jointEditor.logFile` (it understands `${workspaceFolder}`).
 
 The extension uses whichever Python interpreter you've selected in VS Code (via
 the Python extension), so it runs against *your* working copy of
 `compas_timber` — the point being that you can edit that too, and see it.
 
 Settings live under `jointEditor.*`: typing debounce, how long a failure has to
-last before the geometry greys out, the fixture filename suffix, and the
-viewport host and port.
+last before the geometry greys out, the fixture filename suffix, the viewport
+host and port, and the log file.
 
 ## Tests
 

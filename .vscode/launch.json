@@ -15,7 +15,25 @@
         "${workspaceFolder}/examples"
       ],
       "outFiles": ["${workspaceFolder}/extension/out/**/*.js"],
-      "preLaunchTask": "compile-extension"
+      "preLaunchTask": "compile-extension",
+      // Debugging the extension should leave a readable trail behind without
+      // anyone having configured one. The Extension Development Host inherits
+      // these, and so does the bridge it spawns - so `JOINT_EDITOR_LOG_LEVEL`
+      // turns detail on for the TypeScript and the Python halves at once, and
+      // both halves' lines end up interleaved in the one file below (see
+      // `extension/src/log.ts`). Tail it with:
+      //
+      //     tail -f .joint-editor/extension.log
+      //
+      // `JOINT_EDITOR_CAPTURE_CONSOLE` additionally folds in what the Debug
+      // Console of *this* window shows: the shared extension host's console,
+      // which is mostly other extensions and VS Code itself, tagged
+      // `[exthost]`. Nothing else records that next to our own lines.
+      "env": {
+        "JOINT_EDITOR_LOG_FILE": "${workspaceFolder}/.joint-editor/extension.log",
+        "JOINT_EDITOR_LOG_LEVEL": "DEBUG",
+        "JOINT_EDITOR_CAPTURE_CONSOLE": "1"
+      }
     }
   ]
 }

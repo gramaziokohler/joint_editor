@@ -10,6 +10,7 @@
 import * as cp from "child_process";
 import * as readline from "readline";
 import * as vscode from "vscode";
+import { Logger } from "./log";
 
 export interface RunRequest {
   modulePath: string;
@@ -48,7 +49,7 @@ export class PythonBridge implements vscode.Disposable {
   private nextId = 1;
   private disposed = false;
 
-  constructor(pythonPath: string, args: string[], cwd: string, private readonly output: vscode.OutputChannel) {
+  constructor(pythonPath: string, args: string[], cwd: string, private readonly log: Logger) {
     this.process = cp.spawn(pythonPath, ["-m", "joint_editor.server", ...args], { cwd });
 
     // `ready` must have a failure path for every way startup can fail, or a
@@ -77,12 +78,14 @@ export class PythonBridge implements vscode.Disposable {
       });
     }
 
+    // Everything the Python side says about itself arrives here, one line
+    // at a time, into the same sinks as the extension's own lines.
     if (this.process.stderr) {
-      this.process.stderr.on("data", (chunk: Buffer) => this.output.append(chunk.toString()));
+      this.log.attachBridgeStderr(this.process.stderr);
     }
 
     this.process.on("exit", (code, signal) => {
-      this.output.appendLine(`[joint-editor] bridge process exited (code=${code}, signal=${signal})`);
+      this.log.warn(`bridge process exited (code=${code}, signal=${signal})`);
       clearTimeout(startupTimer);
       const error = new Error(
         `joint-editor bridge process exited (code=${code}, signal=${signal}). ` +
@@ -98,7 +101,7 @@ export class PythonBridge implements vscode.Disposable {
     });
 
     this.process.on("error", (error) => {
-      this.output.appendLine(`[joint-editor] failed to start bridge: ${error.message}`);
+      this.log.error(`failed to start bridge: ${error.message}`);
       clearTimeout(startupTimer);
       rejectReady(error);
     });
@@ -112,7 +115,7 @@ export class PythonBridge implements vscode.Disposable {
     try {
       message = JSON.parse(line);
     } catch {
-      this.output.appendLine(`[joint-editor] malformed message from bridge: ${line}`);
+      this.log.error(`malformed message from bridge: ${line}`);
       return;
     }
 
@@ -150,8 +153,22 @@ export class PythonBridge implements vscode.Disposable {
       return Promise.reject(new Error("joint-editor bridge is not running"));
     }
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    const startedAt = Date.now();
+    this.log.debug(`run #${id} -> ${request.modulePath}`);
+    return new Promise<RunResponse>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (response) => {
+          this.log.debug(
+            `run #${id} <- ${Date.now() - startedAt}ms pushed=${response.pushed} ` +
+              `diagnostics=${response.diagnostics.length}`,
+          );
+          resolve(response);
+        },
+        reject: (error) => {
+          this.log.warn(`run #${id} failed after ${Date.now() - startedAt}ms: ${error.message}`);
+          reject(error);
+        },
+      });
       const payload = {
         id,
         cmd: "run",

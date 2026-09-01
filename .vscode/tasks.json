@@ -17,6 +17,20 @@
         "reveal": "silent",
         "panel": "dedicated"
       }
+    },
+    {
+      "label": "tail-extension-log",
+      "type": "shell",
+      "command": "mkdir -p .joint-editor && touch .joint-editor/extension.log && tail -f -n 200 .joint-editor/extension.log",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
     }
   ]
 }

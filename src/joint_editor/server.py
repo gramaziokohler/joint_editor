@@ -38,17 +38,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 import threading
 import time
 from typing import Any, Optional, Sequence
 
+from . import logs
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound
 from .loop import DEFAULT_FUSE_SECONDS, FuseState, decide_push, diagnostics_from_result
 from .viewport import DEFAULT_HOST, DEFAULT_PORT, Viewport
 from .worker import Worker
+
+# Named explicitly rather than from `__name__`: this module is started as
+# `python -m joint_editor.server`, so `__name__` is `"__main__"` here - which
+# would put its logger outside the `joint_editor` namespace and hence outside
+# the level `logs.configure` sets for it.
+logger = logging.getLogger("joint_editor.server")
 
 # Generous against a warm Run (single-digit ms), tight against a hang - this
 # is the live-loop leash (v1-scope.md: "2 s wall-clock timeout"), distinct
@@ -81,6 +89,7 @@ class Bridge:
     its whole lifetime, plus the ghosting fuse's state across Runs."""
 
     def __init__(self, host: str, port: int, open_browser: bool = True) -> None:
+        logger.info("bridge starting (host=%s port=%s open_browser=%s)", host, port, open_browser)
         self._worker = Worker(timeout=LIVE_LOOP_TIMEOUT)
         self._viewport = Viewport.connect(host=host, port=port)
         self._fuse_state = FuseState()
@@ -101,17 +110,21 @@ class Bridge:
 
     def handle_run(self, request: dict) -> dict:
         fixture_path = request["fixture_path"]
+        module_path = request["module_path"]
+        logger.debug("run: %s against %s", module_path, fixture_path)
         try:
             fixture = Fixture.from_json(fixture_path)
         except Exception as exc:
+            logger.warning("fixture %s did not load: %s", fixture_path, exc)
             return {"pushed": False, "diagnostics": [_diagnostic_dict(f"fixture: {exc}", "error")]}
 
+        started = time.monotonic()
         try:
-            result = self._worker.run(
-                request["module_source"], fixture, filename=request["module_path"]
-            )
+            result = self._worker.run(request["module_source"], fixture, filename=module_path)
         except (AmbiguousJointClass, NoJointClassFound) as exc:
+            logger.info("no single Joint class in %s: %s", module_path, exc)
             return {"pushed": False, "diagnostics": [_diagnostic_dict(str(exc), "error")]}
+        elapsed_ms = (time.monotonic() - started) * 1000
 
         fuse_seconds = float(request.get("fuse_seconds", DEFAULT_FUSE_SECONDS))
         self._fuse_state, pushed = decide_push(self._fuse_state, result, now=time.monotonic(), fuse_seconds=fuse_seconds)
@@ -121,9 +134,21 @@ class Bridge:
         diagnostics = [
             _diagnostic_dict(d.message, d.severity, d.line) for d in diagnostics_from_result(result)
         ]
+        # One line per Run at INFO, because "which edit was it that stopped
+        # pushing" is the question a log of the live loop exists to answer.
+        logger.info(
+            "run: %s in %.1f ms, pushed=%s, %d diagnostic(s)",
+            os.path.basename(module_path),
+            elapsed_ms,
+            pushed,
+            len(diagnostics),
+        )
+        for diagnostic in diagnostics:
+            logger.debug("  %s: %s", diagnostic["severity"], diagnostic["message"])
         return {"pushed": pushed, "diagnostics": diagnostics}
 
     def close(self) -> None:
+        logger.info("bridge closing")
         self._worker.close()
 
 
@@ -135,6 +160,7 @@ def _serve(bridge: Bridge, stdin: Any, stdout: Any) -> None:
         try:
             request = json.loads(line)
         except json.JSONDecodeError as exc:
+            logger.error("invalid JSON from the extension: %s", exc)
             stdout.write(json.dumps({"ok": False, "error": f"invalid JSON: {exc}"}) + "\n")
             stdout.flush()
             continue
@@ -143,6 +169,7 @@ def _serve(bridge: Bridge, stdin: Any, stdout: Any) -> None:
         cmd = request.get("cmd")
 
         if cmd == "shutdown":
+            logger.info("shutdown requested")
             stdout.write(json.dumps({"id": request_id, "ok": True}) + "\n")
             stdout.flush()
             return
@@ -152,11 +179,13 @@ def _serve(bridge: Bridge, stdin: Any, stdout: Any) -> None:
                 response = bridge.handle_run(request)
                 response.update(id=request_id, ok=True)
             except Exception as exc:  # a bridge bug, not a Run failure - surfaces rather than hangs
+                logger.exception("bridge error handling run #%s", request_id)
                 response = {"id": request_id, "ok": False, "error": str(exc)}
             stdout.write(json.dumps(response) + "\n")
             stdout.flush()
             continue
 
+        logger.error("unknown cmd %r", cmd)
         stdout.write(json.dumps({"id": request_id, "ok": False, "error": f"unknown cmd: {cmd!r}"}) + "\n")
         stdout.flush()
 
@@ -172,10 +201,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    # Before anything else has a chance to log, and before
+    # `_claim_protocol_stream` moves fd 1 - the handler binds to stderr, which
+    # neither step touches.
+    logs.configure()
+
     protocol_out = _claim_protocol_stream()
     bridge = Bridge(host=args.host, port=args.port, open_browser=not args.no_browser)
     protocol_out.write(json.dumps({"event": "ready"}) + "\n")
     protocol_out.flush()
+    logger.info("ready")
     try:
         _serve(bridge, sys.stdin, protocol_out)
     finally:

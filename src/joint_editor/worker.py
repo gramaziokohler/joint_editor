@@ -31,13 +31,17 @@ what makes killing it, at any point, always safe.
 
 from __future__ import annotations
 
+import logging
 import multiprocessing as mp
 import queue
 import time
 from typing import Any, Optional
 
+from . import logs
 from .fixture import Fixture
 from .result import BeamResult, RunResult, WorkerDeath
+
+logger = logging.getLogger(__name__)
 
 # Generous against the ~25 ms observed worst-case warm Run (PRD), and against
 # the ~1.3 s geometry-kernel import a cold subprocess also has to pay on its
@@ -49,6 +53,11 @@ def _worker_main(request_queue: Any, response_queue: Any) -> None:
     """Runs only inside the subprocess. The geometry-kernel import happens on
     the first loop iteration below - deferred rather than at module level -
     so it is paid once per subprocess lifetime, never in the parent."""
+    # A `spawn`ed subprocess is a fresh interpreter: it inherits no handler
+    # from the parent and has to install its own, or anything it logs -
+    # including the traceback behind a Run that never came back - is dropped.
+    # Its stderr is the parent's, so the lines land in the same place.
+    logs.configure()
     from . import run as run_module
 
     while True:
@@ -121,9 +130,11 @@ class Worker:
             daemon=True,
         )
         self._process.start()
+        logger.debug("worker subprocess started (pid %s)", self._process.pid)
 
     def _kill(self) -> None:
         if self._process is not None and self._process.is_alive():
+            logger.debug("killing worker subprocess (pid %s)", self._process.pid)
             self._process.kill()
             self._process.join()
         self._process = None
@@ -153,12 +164,14 @@ class Worker:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                logger.warning("Run exceeded its wall-clock leash; killing the Worker")
                 self._kill()
                 return _worker_death_result(fixture, "Run exceeded its wall-clock leash; Worker killed")
             try:
                 kind, payload = self._response_queue.get(timeout=min(poll_interval, remaining))
             except queue.Empty:
                 if self._process is None or not self._process.is_alive():
+                    logger.warning("Worker process died unexpectedly (exitcode %s)", getattr(self._process, "exitcode", None))
                     self._kill()
                     return _worker_death_result(fixture, "Worker process died unexpectedly")
                 continue

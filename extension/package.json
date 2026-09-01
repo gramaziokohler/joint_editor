@@ -25,6 +25,11 @@
         "command": "jointEditor.openViewport",
         "title": "Open Viewport",
         "category": "Joint Editor"
+      },
+      {
+        "command": "jointEditor.showLog",
+        "title": "Show Log",
+        "category": "Joint Editor"
       }
     ],
     "configuration": {
@@ -74,6 +79,18 @@
           "type": "number",
           "default": 9001,
           "description": "Port the viewer server listens on."
+        },
+        "jointEditor.logFile": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Append the extension's and the bridge's log lines to this file, as well as to the \"Joint Editor\" output channel - so they can be tailed, grepped, or attached to a bug report. Supports `${workspaceFolder}`. Leave empty for the output channel only. The `JOINT_EDITOR_LOG_FILE` environment variable overrides this, which is how the F5 debug launch gets a log file without any configuration.",
+          "scope": "resource"
+        },
+        "jointEditor.captureExtensionHostConsole": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Also log everything the whole extension host writes to its console - other extensions' output and VS Code's own, tagged `[exthost]`. This is what an F5 session's Debug Console shows, which nothing otherwise records alongside this extension's own lines. Off by default because it replaces the global `console` object that every extension in the window shares; it always calls through to the original, so the Debug Console is unaffected. The `JOINT_EDITOR_CAPTURE_CONSOLE` environment variable overrides this, which is how the F5 debug launch turns it on.",
+          "scope": "resource"
         }
       }
     }

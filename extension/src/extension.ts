@@ -13,9 +13,10 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { fixturePathForModule, isJointModule, moduleUriForFixture } from "./fixtures";
 import { resolvePythonPath } from "./interpreter";
+import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
 import { PythonBridge } from "./pythonBridge";
 
-let output: vscode.OutputChannel;
+let log: Logger;
 let diagnostics: vscode.DiagnosticCollection;
 let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
@@ -53,9 +54,10 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   // extension's call (see `openViewport`), and letting the bridge launch one
   // too is how you end up with two.
   const args = ["--host", host, "--port", String(port), "--no-browser"];
-  output.appendLine(`[joint-editor] starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")}`);
-  const started = new PythonBridge(pythonPath, args, cwd, output);
+  log.info(`starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")} (cwd ${cwd})`);
+  const started = new PythonBridge(pythonPath, args, cwd, log);
   await started.waitUntilReady();
+  log.info("bridge ready");
   bridge = started;
   return started;
 }
@@ -97,7 +99,7 @@ async function openViewport(resource: vscode.Uri): Promise<void> {
   const url = viewportUrl(resource);
   if (location === "browser") {
     await vscode.env.openExternal(vscode.Uri.parse(url));
-    output.appendLine(`[joint-editor] viewport opened in a browser at ${url}`);
+    log.info(`viewport opened in a browser at ${url}`);
     return;
   }
 
@@ -122,7 +124,7 @@ async function openViewport(resource: vscode.Uri): Promise<void> {
     // Older builds expose only the untyped command, which takes no column.
     await vscode.commands.executeCommand("simpleBrowser.show", url);
   }
-  output.appendLine(`[joint-editor] viewport opened beside the editor at ${url}`);
+  log.info(`viewport opened beside the editor at ${url}`);
 }
 
 function severityFor(severity: string): vscode.DiagnosticSeverity {
@@ -157,7 +159,7 @@ async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePa
       await openViewport(moduleUri);
     }
   } catch (error) {
-    output.appendLine(`[joint-editor] Run failed: ${(error as Error).message}`);
+    log.error(`Run failed: ${(error as Error).message}`);
   }
 }
 
@@ -212,9 +214,22 @@ function runOnOpenIfJointModule(document: vscode.TextDocument): void {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  output = vscode.window.createOutputChannel("Joint Editor");
+  log = new Logger("Joint Editor");
+  const resource = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const logFilePath = resolveLogFilePath(resource);
+  if (logFilePath) {
+    log.openFile(logFilePath);
+  }
   diagnostics = vscode.languages.createDiagnosticCollection("jointEditor");
-  context.subscriptions.push(output, diagnostics);
+  context.subscriptions.push(log, diagnostics);
+
+  // Before anything else this activation does, so that the console lines it
+  // provokes are captured too.
+  if (shouldCaptureConsole(resource)) {
+    context.subscriptions.push(installConsoleCapture(log));
+  }
+
+  log.info(`activated (extension ${context.extension.packageJSON.version})`);
 
   // A Joint Module already open when the extension activates should get a
   // viewport too, not only ones opened or edited from this point on.
@@ -224,6 +239,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument((document) => runOnOpenIfJointModule(document)),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("jointEditor.showLog", () => {
+      log.show();
+      const currentPath = log.logFilePath;
+      if (currentPath) {
+        void vscode.window.showInformationMessage(`Joint Editor is also logging to ${currentPath}`);
+      }
+    }),
   );
 
   context.subscriptions.push(
@@ -258,6 +283,7 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
+  log?.info("deactivating");
   for (const timer of debounceTimers.values()) {
     clearTimeout(timer);
   }
