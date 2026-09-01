@@ -242,21 +242,21 @@ wheels = [
 
 [[package]]
 name = "compas-pb"
-version = "0.5.0"
+version = "1.1.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c5/ca/01ebfe23787eb5d020f4855898cdacafe0cdda97a369e1818a65183a05bd/compas_pb-0.5.0.tar.gz", hash = "sha256:4ff15ad73abfe8349a1e04671ce185f2d5a6309aef6df1c7572aae78fb1fec93", size = 33689, upload-time = "2026-05-08T14:01:47.998Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b3/3d/06b0ee97c683ffd68baa1142515a86bba08cbf3e6383968ebc8bf8084ff6/compas_pb-1.1.4.tar.gz", hash = "sha256:128d282b6a38edac90ec0ba5cc74e906946f0934c249982a33986655e1d351b3", size = 44829, upload-time = "2026-08-13T14:34:49.624Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/07/38/1ec130a8a2ab137049716a3333fd2eb556e6d7d1a4e04f7c893eb4ab4d34/compas_pb-0.5.0-py3-none-any.whl", hash = "sha256:b21582102b87155816d13c38fcbc9a8daf4ec3383c243f3b1f7597ae7899c639", size = 28422, upload-time = "2026-05-08T14:01:46.991Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/4d/ba953ba88a54008f7e8b746385cba3053d62deaf8a0ef7b7a6f498561fff/compas_pb-1.1.4-py3-none-any.whl", hash = "sha256:f6a82db011331ff18c688f483d4adecc8e817556a4ed2d85023f337f643cdc2c", size = 37156, upload-time = "2026-08-13T14:34:48.268Z" },
 ]
 
 [[package]]
 name = "compas-threejs"
-version = "0.1.0"
-source = { git = "https://github.com/gramaziokohler/compas_threejs.git#af390b40b175384adafe095b40b34721a7c997e9" }
+version = "1.0.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
     { name = "compas-brep", extra = ["occ"] },
@@ -266,6 +266,10 @@ dependencies = [
     { name = "uvicorn" },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "websockets", version = "17.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c6/ca/58c95000294bd9d033443e25c30a0bbb28a421bd443eb1c63436d6d6946b/compas_threejs-1.0.1.tar.gz", hash = "sha256:b388ecf74bccecceaf1b69549000fd5ab73b5143167665491ee76afee6817605", size = 320713, upload-time = "2026-08-13T15:35:13.797Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ea/1a/f52f9d0559c26d5bf02359fb65b994d64f04bbbd527d1b9cebe8ca9b92ce/compas_threejs-1.0.1-py3-none-any.whl", hash = "sha256:5a3ba05c801b5353fbb6fe261083bcf6ad09ee90ba72ef276eb86cc83315411d", size = 331078, upload-time = "2026-08-13T15:35:12.412Z" },
 ]
 
 [[package]]
@@ -344,7 +348,6 @@ source = { editable = "." }
 dependencies = [
     { name = "compas" },
     { name = "compas-brep", extra = ["occ"] },
-    { name = "compas-pb" },
     { name = "compas-threejs" },
     { name = "compas-timber" },
     { name = "joint-editor-debug" },
@@ -360,8 +363,7 @@ dev = [
 requires-dist = [
     { name = "compas", specifier = ">=2.15.1" },
     { name = "compas-brep", extras = ["occ"], specifier = ">=0.1.4" },
-    { name = "compas-pb", specifier = "==0.5.0" },
-    { name = "compas-threejs", git = "https://github.com/gramaziokohler/compas_threejs.git" },
+    { name = "compas-threejs", specifier = ">=1.0.1" },
     { name = "compas-timber", git = "https://github.com/gramaziokohler/compas_timber.git" },
     { name = "joint-editor-debug", editable = "packages/joint-editor-debug" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },

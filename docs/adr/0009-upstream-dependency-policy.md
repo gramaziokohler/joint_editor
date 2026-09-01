@@ -4,7 +4,7 @@
 
 The policy, in order:
 
-1. **Depend on the latest release** of `compas_pb`, `compas_brep`, and `compas_timber`.
+1. **Depend on the latest release** of `compas_pb`, `compas_brep`, `compas_timber`, and `compas_threejs`.
 2. **If something is missing or broken there, try the corresponding `main` branch.** A dependency pinned to `main` is a temporary state that carries a note saying what it is waiting for.
 3. **If `main` does not have it either, stop and raise it with Chen**, who will add or fix it upstream.
 
@@ -17,6 +17,12 @@ None of these block v1. They are recorded so that hitting one is recognised rath
 - `compas_threejs_ts` hardcodes `ws://127.0.0.1:9001` in `src/communications/communication.ts`. The realistic collision is not two workbenches — it is using `compas_threejs` for other work at the same time, or a stale server surviving a crashed session. Since the server accepts many Remotes, the workbench should connect to a live server on that port rather than spawn a second one, which handles the stale case correctly anyway. A configurable port is a convenience, not a prerequisite.
 - `compas_threejs_ts` is `"private": true` at version `0.0.0` and is not published to npm; its framework-agnostic parts — `src/viewer` and `src/conversions` — are not consumable as a dependency. Irrelevant while the viewport is a browser window served by `compas_threejs`'s own vendored bundle. It becomes real only if the frontend is ever embedded or customised.
 - `compas_timber` has no `compas_pb` serializers; `src/compas_timber/proto/` is an empty placeholder. Not blocking, since the workbench sends drawables rather than domain objects (ADR-0006).
+
+- **No scene message can be sent from a `Remote` — every camera setting raises `TypeError`.** `Workspace._send_scene_message` calls `self.app.outbox.send_dict(..., obj_id=...)`, and the two outboxes disagree on that signature: the in-process `Outbox.send_dict` takes `obj_id`, but `RemoteOutbox.send_dict` (`viewer/remote.py`) is `(self, message, *, workspace_id="main")` and rejects it. Geometry is unaffected — it goes through `send_bytes`, which both accept — so the failure is confined to `camera_fov` / `camera_position` / `camera_target` / `camera_view` / `camera_zoom`, `background_color`, and `camera_damping`.
+
+  This lands squarely on `Viewport.frame_camera`, which sets three of them on the first push. It only bites the attach path (`spawned=False`), which is the path this project prefers by design (see the port item above), and it is not caught anywhere: the `TypeError` propagates out of `Bridge.handle_run`.
+
+  Present in `1.0.1` and in `main` at time of writing, and identical in the git commit this project was pinned to before the release — so it is a long-standing gap, not a release regression. Per this ADR it is not worked around here: `RemoteOutbox.send_dict` needs to accept and forward `obj_id` like its in-process counterpart.
 
 - **The viewer's camera has hardcoded clipping planes, and a model in millimetres does not fit between them.** The vendored frontend bundle (`compas_threejs/viewer/frontend/assets/index.js`) constructs its camera as `PerspectiveCamera(60, aspect, 0.1, 1000)`. Near and far are baked in: `Workspace._send_scene_message` is generic, but the frontend only handles `camera_fov`, `camera_position`, `camera_target`, `camera_view`, and `camera_zoom`, so neither plane can be set from Python.
 
