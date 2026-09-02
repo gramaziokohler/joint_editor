@@ -49,6 +49,10 @@ VS Code extension  ──stdio JSON──>  joint_editor.server  ──>  Worker
   pushes the resulting meshes to a `compas_threejs` window in the browser. If a
   Run produces no geometry for a beam, the last good one stays on screen,
   greyed out, so you can see it's out of date.
+- **Panel** ([src/joint_editor/ui.py](src/joint_editor/ui.py)) — the tool's own
+  UI drawn over the viewer's canvas, declared in Python and rendered by an
+  overlay served from our own copy of the viewer page. Today it says whether
+  the beams on screen are Live or Stale. See [The viewport's UI](#the-viewports-ui).
 - **`debug` package** ([packages/joint-editor-debug/](packages/joint-editor-debug/))
   — `debug.show(geometry, "label")` from inside your joint draws that geometry
   in the viewport. Outside the tool the call does nothing, so the line can stay
@@ -294,6 +298,70 @@ the Python extension), so it runs against *your* working copy of
 Settings live under `jointEditor.*`: typing debounce, how long a failure has to
 last before the geometry greys out, the fixture filename suffix, the viewport
 host and port, and the log file.
+
+## The viewport's UI
+
+The viewport is `compas_threejs`, hosted rather than rebuilt (ADR-0010), but
+the page it serves is ours. `joint_editor.frontend` copies the frontend out of
+whatever `compas_threejs` is installed, injects a stylesheet and a script into
+its `index.html`, and serves that instead — via `App(frontend_dir=...)`,
+`add_static_mount` and `add_route`, all documented upstream extension points.
+The copy is rebuilt at every startup and never vendored, so upgrading the
+dependency changes what gets served.
+
+On top of that sits the **Panel**: the tool's own UI over the viewer's canvas.
+It is declared in Python and drawn by a renderer that knows nothing but
+element types (ADR-0012) — the same "Python decides, the other side draws"
+split as the VS Code extension.
+
+```python
+from joint_editor.panel import Readout, Slider, Toggle
+
+panel.add(Readout("geometry", "Geometry", value="2 beams live", tone="ok"))
+panel.add(Toggle("ref_sides", "Ref sides", value=True, on_change=show_ref_sides))
+panel.add(Slider("angle", "Angle", min=0, max=90, step=1, on_change=sweep))
+```
+
+Three files, three jobs:
+
+| | |
+|---|---|
+| [frontend.py](src/joint_editor/frontend.py) | the hosting — our copy of the viewer page |
+| [panel.py](src/joint_editor/panel.py) | the mechanism — element types, state, interactions, routes |
+| [ui.py](src/joint_editor/ui.py) | this app's panel — what's actually in it, and what it says |
+
+**To add a control**, edit [ui.py](src/joint_editor/ui.py). That is Python
+only; nothing in the browser changes. **To add a new kind of control**, add an
+`Element` subclass in [panel.py](src/joint_editor/panel.py) and a matching
+renderer in [overlay/overlay.js](src/joint_editor/overlay/overlay.js) —
+`tests/test_panel.py` fails if only one of the two lands.
+
+The panel is served on the viewer's own port: `GET /joint-editor/panel` is the
+whole panel, polled at 500 ms and re-rendered only when its `version` changes;
+`POST /joint-editor/panel/event` carries an interaction and answers with the
+state that interaction produced. Interactions are not polled, so dragging a
+`Slider` reaches Python at once.
+
+Today the panel holds one element — whether the beams you're looking at are
+Live or Stale, which the viewport implies by ghosting but never says.
+`Toggle`, `Button` and `Slider` exist and are tested, but nothing uses them
+yet; the Sweep slider is what `Slider` is there for.
+
+Two escape hatches, because the UI-*hiding* half of this is a workaround
+(ADR-0009: upstream has no way to say which stock controls a consumer wants,
+so `overlay/overlay.css` selects them out of a minified bundle and will break
+silently on an upgrade):
+
+- `?je_stock_ui=1` on the viewport URL — loads the page with nothing hidden
+  and no panel, per-load.
+- `python -m joint_editor.server --stock-frontend` — serves the stock
+  `compas_threejs` frontend, with no injection at all.
+
+If a viewport control goes missing after a dependency bump, those are how you
+tell "we hid it" from "upstream moved it".
+
+The working guide — how to add a control, what not to break, how to debug it —
+is [docs/panel.md](docs/panel.md).
 
 ## Tests
 

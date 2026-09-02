@@ -49,6 +49,7 @@ from . import logs
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound
 from .loop import DEFAULT_FUSE_SECONDS, FuseState, decide_push, diagnostics_from_result
+from .ui import EditorPanel
 from .viewport import DEFAULT_HOST, DEFAULT_PORT, Viewport
 from .worker import Worker
 
@@ -85,13 +86,23 @@ def _claim_protocol_stream() -> Any:
 
 
 class Bridge:
-    """Owns the one Worker and one Viewport this bridge process serves for
-    its whole lifetime, plus the ghosting fuse's state across Runs."""
+    """Owns the one Worker, one Viewport and one Panel this bridge process
+    serves for its whole lifetime, plus the ghosting fuse's state across
+    Runs."""
 
-    def __init__(self, host: str, port: int, open_browser: bool = True) -> None:
+    def __init__(
+        self, host: str, port: int, open_browser: bool = True, custom_frontend: bool = True
+    ) -> None:
         logger.info("bridge starting (host=%s port=%s open_browser=%s)", host, port, open_browser)
         self._worker = Worker(timeout=LIVE_LOOP_TIMEOUT)
-        self._viewport = Viewport.connect(host=host, port=port)
+        # The viewport draws the geometry; the panel says what the geometry
+        # *is*. Both are served on the same port, and both are decided here
+        # rather than in the browser - same split as everything else in this
+        # module (ADR-0005).
+        self._panel = EditorPanel()
+        self._viewport = Viewport.connect(
+            host=host, port=port, custom_frontend=custom_frontend, panel=self._panel
+        )
         self._fuse_state = FuseState()
         # `Viewport.show()` blocks forever if it spawned the server (it runs
         # the poll loop that keeps the background websocket thread alive);
@@ -130,6 +141,10 @@ class Bridge:
         self._fuse_state, pushed = decide_push(self._fuse_state, result, now=time.monotonic(), fuse_seconds=fuse_seconds)
         if pushed:
             self._viewport.push(result)
+            # Told about the push rather than the Run: a Run the fuse withheld
+            # changed nothing on screen, and a panel announcing it would be
+            # describing geometry nobody is looking at.
+            self._panel.show_run(result)
 
         diagnostics = [
             _diagnostic_dict(d.message, d.severity, d.line) for d in diagnostics_from_result(result)
@@ -199,6 +214,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         action="store_true",
         help="Serve the viewport without launching a browser window - for a caller that shows it itself.",
     )
+    parser.add_argument(
+        "--stock-frontend",
+        action="store_true",
+        help="Serve compas_threejs's own frontend, without this tool's overlay or its hiding of "
+        "stock UI. The A/B control for anything that looks wrong in the viewport.",
+    )
     args = parser.parse_args(argv)
 
     # Before anything else has a chance to log, and before
@@ -207,7 +228,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     logs.configure()
 
     protocol_out = _claim_protocol_stream()
-    bridge = Bridge(host=args.host, port=args.port, open_browser=not args.no_browser)
+    bridge = Bridge(
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+        custom_frontend=not args.stock_frontend,
+    )
     protocol_out.write(json.dumps({"event": "ready"}) + "\n")
     protocol_out.flush()
     logger.info("ready")

@@ -44,6 +44,10 @@ _Avoid_: visual, layer, overlay, preview
 Something a Joint Module says about itself from inside `add_features()`, through an importable package whose calls are no-ops outside a Worker. Either a **Debug Draw** (a Drawable — a bisector plane, a candidate frame) which reaches the viewport, or a **Debug Value** (a number or index the developer wants to watch) which reaches the strip beneath the Sweep slider. Identified by label; a label emitted twice in one Run is a sequence, and a label missing from a Run means its branch wasn't taken.
 _Avoid_: debug geometry, trace, log, probe
 
+**Panel**:
+The tool's own UI inside the viewport — the elements drawn over the viewer's canvas, as opposed to anything the viewer supplies itself. Declared in Python and rendered by our overlay (ADR-0012); every element is identified by an id and carries a label, so a Panel is a list of named things rather than a layout.
+_Avoid_: HUD, widget, toolbar, controls
+
 **Live** / **Stale**:
 A per-beam property of what the viewport is showing. Live means the geometry came from the most recent Run, even if errors are attached to it. Stale means that Run produced no geometry for that beam and an earlier Run's geometry is standing in — always rendered ghosted.
 _Avoid_: last good, cached, frozen, fallback

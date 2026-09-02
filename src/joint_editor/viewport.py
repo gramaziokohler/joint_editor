@@ -30,8 +30,11 @@ previous `push()` drew before adding this Run's.
 
 from __future__ import annotations
 
+import logging
 import math
 import socket
+import tempfile
+from pathlib import Path
 from typing import Optional
 
 from compas.colors import Color
@@ -41,7 +44,11 @@ from compas_threejs.materials import LineMaterial, Material, PointMaterial
 from compas_threejs.tag import TextTag
 from compas_threejs.viewer import App, Remote
 
+from . import frontend
+from .panel import Panel
 from .result import RunResult
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_HOST = "localhost"
 DEFAULT_PORT = 9001
@@ -175,13 +182,34 @@ def _server_listening(host: str, port: int, timeout: float = 0.3) -> bool:
         return False
 
 
+def _build_custom_frontend() -> Optional[Path]:
+    """Our build of the viewer frontend, or `None` to serve the stock one.
+
+    A failure is logged and swallowed rather than raised: the overlay is a
+    convenience on top of the viewport, and a viewport that refuses to open
+    because its status pill would not render is a bad trade. `None` is
+    exactly what `App(frontend_dir=...)` wants for "use your own".
+    """
+    try:
+        return frontend.build_frontend(Path(tempfile.gettempdir()) / "joint-editor-frontend")
+    except Exception:
+        logger.exception("could not build the custom frontend; falling back to the stock viewer")
+        return None
+
+
 class Viewport:
     """A connection to a `compas_threejs` viewport - either attached to a
     server already listening on `host`/`port`, or one freshly spawned here."""
 
-    def __init__(self, connection, *, spawned: bool):
+    def __init__(self, connection, *, spawned: bool, panel: Optional[Panel] = None):
         self._connection = connection
         self.spawned = spawned
+        # The UI this viewport serves alongside its geometry. Always a Panel,
+        # empty unless a caller supplied a populated one, because the routes
+        # have to be registered before the server starts while elements can
+        # be added at any time after - so `viewport.panel.add(...)` needs
+        # something to add to. An empty panel renders nothing at all.
+        self.panel = panel if panel is not None else Panel()
         self._to_viewer = Scale.from_factors([VIEWER_SCALE] * 3)
         self._last_mesh_by_index: dict[int, Mesh] = {}
         self._shown_beam_meshes: list[Mesh] = []
@@ -206,14 +234,56 @@ class Viewport:
         return point.transformed(self._to_viewer)
 
     @classmethod
-    def connect(cls, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> "Viewport":
+    def connect(
+        cls,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+        *,
+        custom_frontend: bool = True,
+        panel: Optional[Panel] = None,
+    ) -> "Viewport":
+        """Attaches to a viewer already listening on `host`/`port`, or spawns one.
+
+        `custom_frontend` and `panel` only mean anything on the spawning path.
+        Attaching gets whatever frontend the running server is already serving
+        - that server owns its own routes, and this process has no say in them
+        - so an attached viewport shows the stock viewer with no overlay and
+        its `panel` is a panel nothing renders. Worth knowing when the overlay
+        is missing and nothing looks broken.
+        """
         if _server_listening(host, port):
             remote = Remote(host=host, port=port)
             remote.connect()
-            return cls(remote, spawned=False)
+            logger.info("attached to a viewer already on %s:%s (stock frontend, no overlay)", host, port)
+            return cls(remote, spawned=False, panel=panel)
 
-        app = App(host=host, websocket_port=port)
-        return cls(app, spawned=True)
+        # Built before the App exists, because `frontend_dir` is a constructor
+        # argument - that public parameter is the sanctioned seam, and the
+        # alternative is assigning over the server's private attribute after
+        # the fact.
+        built = _build_custom_frontend() if custom_frontend else None
+        app = App(host=host, websocket_port=port, frontend_dir=built)
+        viewport = cls(app, spawned=True, panel=panel)
+        if built is not None:
+            viewport._install_overlay(app)
+        return viewport
+
+    def _install_overlay(self, app: App) -> None:
+        """Hangs our assets and our panel's endpoints off the viewer's own port.
+
+        All of them have to be registered before `App.start()`: the frontend
+        is mounted at "/" as the server starts, and Starlette matches routes
+        in registration order, so anything registered afterwards is shadowed
+        by that catch-all. `Viewport.show()` is what starts the server, so
+        `connect()` is on the right side of that line.
+
+        This is the whole of what the viewport knows about the UI: where its
+        files are, and that it has endpoints to register. What is *in* the
+        panel it neither reads nor writes - a Run pushes geometry, and
+        something else decides what that means on screen.
+        """
+        app.add_static_mount(frontend.OVERLAY_URL, frontend.overlay_dir(), name="joint-editor-ui")
+        self.panel.install(app)
 
     def push(self, result: RunResult) -> None:
         """Pushes a Run's beam geometry to the viewport, leaving the camera untouched.

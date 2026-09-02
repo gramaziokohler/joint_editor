@@ -7,7 +7,7 @@ The Vue coupling is in fact confined — `src/viewer` (21 files) and `src/conver
 Hosting rather than rebuilding also means a large part of what was scoped as work already exists:
 
 - `compas_threejs` is FastAPI + WebSocket, with Remote processes pushing `pb_dump_bts()` binary. The extension spawns that server; the webview loads the frontend and connects to it. A Worker is just another Remote.
-- `src/compas_threejs/ui/` declares widgets **from Python** — `Slider(min, max, step, default_value, action=callback, label=...)`, `NumberField`, `Checkbox`, `SelectMenu`, `Button`. The Sweep slider and the Parameter Panel are a Worker calling these, not a UI we build.
+- `src/compas_threejs/ui/` declares widgets **from Python** — `Slider(min, max, step, default_value, action=callback, label=...)`, `NumberField`, `Checkbox`, `SelectMenu`, `Button`. The Sweep slider and the Parameter Panel are a Worker calling these, not a UI we build. (Right about the split, wrong about the API: those six types are all inputs, cannot be updated or removed once added, and land where the frontend puts them — so ADR-0012 keeps the Python-declares/browser-draws split but carries it over our own overlay instead.)
 - Picking, theming, transform controls, toolbar, and text tags come with it.
 
 ## Consequences

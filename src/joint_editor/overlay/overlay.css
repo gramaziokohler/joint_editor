@@ -1,0 +1,180 @@
+/* Loaded into the viewer page by `joint_editor.frontend`, same-origin with
+ * the `compas_threejs` app. Styles the panel `overlay.js` renders, and hides
+ * the stock controls this tool does not want.
+ *
+ * Two halves with very different standing: everything under `.je-` is ours
+ * and stable, and the block immediately below is a workaround on loan.
+ */
+
+/* WORKAROUND, per ADR-0009. Upstream offers no way for a consumer to say
+ * which of the stock controls it wants, so this reaches into a minified
+ * bundle and hides them by class name. `.display-tools-wrapper` is a group
+ * inside the top toolbar, `.save-view-overlay` a small badge, and
+ * `.theme-indicator` the light/dark readout - all three are rendered by the
+ * bundle, so these are live rules rather than dead ones. Those names are not
+ * API: an upgrade can rename them, and the failure is silent - the control
+ * simply comes back. They are the *semantic* names in the bundle rather than
+ * its Tailwind utilities, which is the most stable thing available, not a
+ * guarantee.
+ *
+ * Everything here hangs off `html.je-chrome-hidden`, which `overlay.js` adds.
+ * Load the viewer with `?je_stock_ui=1` and none of it applies - which is how
+ * you check what a rule was actually covering, and how you tell "upstream
+ * moved the class" apart from "we hid it on purpose".
+ */
+.je-chrome-hidden .display-tools-wrapper,
+.je-chrome-hidden .save-view-overlay,
+.je-chrome-hidden .theme-indicator {
+  display: none !important;
+}
+
+/* Our own overlay. Sits above the canvas without taking pointer events, so
+ * orbiting the model still works everywhere the panel is not.
+ *
+ * Bottom-left, not top-left: the stock `.toolbar` is `width: 100%` in normal
+ * flow at the top of the app, and `.object-info` takes the full right edge,
+ * so the top-left corner is not the free space it looks like.
+ *
+ * The z-index is chosen against the layers the bundle actually uses - 1000
+ * (`#openbar`, `.object-info`), 1001 (`.toolbar`), 1105 (`.theme-indicator`),
+ * and 4000/4100/5000 for dropdowns and modals. Above the ordinary chrome, so
+ * the panel is never silently covered; below the modal layers, which should
+ * still be able to cover it. Same caveat as the hiding rules above: these are
+ * observed values from a build, not a documented scale. */
+.je-overlay {
+  position: fixed;
+  bottom: 12px;
+  left: 12px;
+  z-index: 1102;
+  pointer-events: none;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  line-height: 1;
+  color: #f4f4f5;
+
+  /* Room to grow downward-anchored without ever running off the top of the
+   * viewport, whatever Python adds to the panel. */
+  max-height: calc(100vh - 24px);
+  max-width: min(320px, calc(100vw - 24px));
+}
+
+.je-panel {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(24, 24, 27, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  /* The viewer's own background is user-settable, so the panel cannot
+   * assume a dark scene behind it - blurring whatever is there keeps the
+   * text readable over a light background too. */
+  backdrop-filter: blur(8px);
+  overflow-y: auto;
+}
+
+/* An empty panel is a box with nothing in it, which the renderer hides
+ * outright - but the border and padding would still paint for the one frame
+ * before the first poll lands. */
+.je-panel:empty {
+  display: none;
+}
+
+.je-element {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 16px;
+}
+
+.je-label {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.je-value {
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  text-align: right;
+}
+
+/* Live and Stale are the domain's own words (CONTEXT.md), so a readout uses
+ * them rather than inventing a third vocabulary for the same state. The dot
+ * is what carries the tone; the words carry the detail. */
+.je-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: #71717a;
+}
+
+.je-element[data-tone="ok"] .je-dot { background: #22c55e; }
+.je-element[data-tone="warn"] .je-dot { background: #f59e0b; }
+.je-element[data-tone="bad"] .je-dot { background: #ef4444; }
+.je-element[data-tone="muted"] .je-dot { background: #71717a; }
+
+.je-checkbox {
+  accent-color: #22c55e;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+.je-toggle .je-label {
+  cursor: pointer;
+}
+
+.je-button {
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.je-button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* A Sweep is a drag, so the track gets the row's spare width and the value
+ * sits at the end where it does not reflow as the number's width changes. */
+.je-range {
+  flex: 1;
+  min-width: 90px;
+  accent-color: #22c55e;
+  cursor: pointer;
+}
+
+.je-slider .je-value {
+  min-width: 3.5em;
+}
+
+/* Offline: the elements stay on screen rather than vanishing, because what
+ * they last said is still what the viewport last drew. Dimmed and captioned,
+ * so nobody reads a stale value as a current one. */
+.je-overlay[data-connection="offline"] .je-panel {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.je-notice {
+  display: none;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  color: #fca5a5;
+  background: rgba(24, 24, 27, 0.82);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  backdrop-filter: blur(8px);
+}
+
+.je-overlay[data-connection="offline"] .je-notice {
+  display: block;
+}
