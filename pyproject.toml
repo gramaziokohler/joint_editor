@@ -50,7 +50,19 @@ joint-editor-debug = { workspace = true }
 [tool.ruff]
 line-length = 120
 target-version = "py310"
-src = ["src", "tests", "examples", "packages/joint-editor-debug/src"]
+src = ["src", "tests", "packages/joint-editor-debug/src"]
+
+# A Starter is hand-edited source that developers copy, and its shape is the
+# tool's output rather than this project's code - it gets annotated, broken on
+# purpose and put back while a joint is being worked out. Linting it means
+# fighting the linter mid-experiment for a file whose whole point is being
+# scribbled on, so it is left alone. `tests/test_examples.py` is what actually
+# holds it honest: it runs the Starter and checks the geometry.
+extend-exclude = ["examples"]
+# Honour that exclusion even when a path is handed to ruff directly, which is
+# what an editor integration and a pre-commit hook both do - without this the
+# file is quiet on `ruff check .` and still full of squiggles in the editor.
+force-exclude = true
 
 [tool.ruff.lint]
 select = [
@@ -158,17 +170,6 @@ max-args = 8
     "ARG",      # fixture and stub signatures carry unused arguments
     "FBT",      # `toggle.set(True)` is the value, not a flag
     "EM",       # a stub raising an inline message is the fixture, not an API
-]
-"examples/**" = [
-    "INP001",   # examples are read, not imported
-    "D",        # a Starter is example code, not library API
-    "T201",     # print is how a Starter talks to its reader
-    # A Starter guards `compas_timber`'s optional element slots before using
-    # them. One assert reads better here than two, and a Joint Module is run
-    # by the Worker, never under `-O`.
-    "S101",     # assert
-    "PT018",    # composite assertion
-    "BLE001",   # any failure to reach the plane is a BeamJoiningError
 ]
 "src/joint_editor/panel.py" = [
     # `Element` and `Panel` are one mechanism split across two classes: an
