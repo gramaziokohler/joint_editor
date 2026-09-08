@@ -6,6 +6,10 @@ the beams move. The *why* is
 [ADR-0013](adr/0013-a-knob-is-chosen-by-the-cursor-and-writes-to-the-buffer.md);
 this is the working guide.
 
+The same cursor on a variable the source cannot state a value for — a frame,
+a computed number — gets a **Probe** instead, which is watched rather than
+turned. That half is [probes.md](probes.md).
+
 ## Using one
 
 ```python
@@ -70,13 +74,13 @@ Nothing else is, and each exclusion is deliberate:
 
 | | why not |
 |---|---|
-| `depth = width * 2` | not a literal; there is nothing to write a value into |
+| `depth = width * 2` | not a literal; there is nothing to write a value into. It gets a **Probe** instead ([probes.md](probes.md)) — read, not dragged |
 | `depth = width = 12.0`, `a, b = 1, 2` | "the variable at the cursor" has no answer, and a control for something ambiguous is worse than none |
 | `config["depth"] = 4.0` | the key is an expression of its own, and one that is not a constant has no stable identity to be the same Knob across two keystrokes |
 | `flags <<= 2` | takes a literal, but a range of bit shifts is not something anyone drags |
 | `def __init__(self, setback: float = 0.0)` | a parameter default, not an assignment — and one the Fixture overrides, so dragging it would move a number and nothing else |
 | `flag = True` | a bool wants a `Toggle`, which is a kind this registry does not have yet. `isinstance(True, int)` is the trap here — without the explicit exclusion, a bool would get a slider from 0 to 2 |
-| `name = "cross_beam"` | no `Control` claims a `str` yet |
+| `name = "cross_beam"` | no `Control` claims a `str` yet. Not a Probe either: the source already says what it holds |
 | a Fixture parameter | it is not in the module. The Sweep (CONTEXT.md) is still unbuilt |
 
 Source that does not parse has no Knobs, which is the ordinary state of a

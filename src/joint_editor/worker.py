@@ -46,6 +46,7 @@ from joint_editor.result import WorkerDeath
 
 if TYPE_CHECKING:
     from joint_editor.fixture import Fixture
+    from joint_editor.probes import Probe
 
 logger = logging.getLogger(__name__)
 
@@ -73,9 +74,9 @@ def _worker_main(request_queue: Any, response_queue: Any) -> None:
         message = request_queue.get()
         if message is None:
             return
-        source, fixture, filename = message
+        source, fixture, filename, probe = message
         try:
-            result = run_module.run(source, fixture, filename=filename)
+            result = run_module.run(source, fixture, filename=filename, probe=probe)
         except Exception as exc:  # noqa: BLE001 - forwarded verbatim, as the primary seam does
             response_queue.put(("raise", exc))
             continue
@@ -160,6 +161,7 @@ class Worker:
         fixture: Fixture,
         *,
         filename: str = "<joint_module>",
+        probe: Probe | None = None,
         timeout: float | None = None,
     ) -> RunResult:
         """Same contract as `joint_editor.run.run`, plus one outcome it cannot produce.
@@ -177,6 +179,10 @@ class Worker:
             The Fixture to run it against.
         filename
             The name the module is compiled under, and what tracebacks report.
+        probe
+            The variable the cursor is on, for this Run to observe
+            (ADR-0014). A plain name and a line number, so it crosses the
+            process boundary with the source it applies to.
         timeout
             Wall-clock leash for this Run, defaulting to the Worker's own.
 
@@ -188,7 +194,7 @@ class Worker:
         # `_ensure_started` sets both or raises; narrowing for the type checker.
         assert self._request_queue is not None  # noqa: S101
         assert self._response_queue is not None  # noqa: S101
-        self._request_queue.put((source, fixture, filename))
+        self._request_queue.put((source, fixture, filename, probe))
 
         deadline = time.monotonic() + (self._timeout if timeout is None else timeout)
         poll_interval = 0.05

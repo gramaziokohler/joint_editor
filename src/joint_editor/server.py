@@ -24,7 +24,8 @@ Wire protocol, one JSON object per line:
 
     -> {"id": 2, "cmd": "cursor", "module_path": str, "module_source": str,
         "line": int}
-    <- {"id": 2, "ok": true, "knob": {"name": str, "line": int} | null}
+    <- {"id": 2, "ok": true, "knob": {"name": str, "line": int} | null,
+        "probe": {"name": str, "line": int} | null}
 
     -> {"id": 3, "cmd": "shutdown"}
     <- {"id": 3, "ok": true}
@@ -40,7 +41,14 @@ anything the extension asked for:
 `edit` is a replacement the extension applies to the buffer: `line` is
 1-based like a diagnostic's, `start` and `end` are character offsets into
 it. `diagnostics` is the same list a Run response carries, for the Runs a
-drag causes that the extension never asked for.
+drag causes that the extension never asked for - and, since ADR-0014, for
+the Runs a cursor move causes as well.
+
+At most one of `knob` and `probe` is ever set: they are the two outcomes of
+"which variable is the cursor on", and a Knob wins wherever there is one.
+Both are reported for the extension's benefit rather than for anything it
+must do - the control and the readout are both drawn by the Panel, in the
+viewport.
 
 A malformed request or an exception outside the Run contract itself (a bad
 Fixture file, an ambiguous/missing Joint class - neither of which is a
@@ -75,6 +83,7 @@ from joint_editor.loop import DEFAULT_FUSE_SECONDS
 from joint_editor.loop import FuseState
 from joint_editor.loop import decide_push
 from joint_editor.loop import diagnostics_from_result
+from joint_editor.probes import find_probe
 from joint_editor.ui import EditorPanel
 from joint_editor.viewport import DEFAULT_HOST
 from joint_editor.viewport import DEFAULT_PORT
@@ -85,6 +94,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from joint_editor.knobs import Knob
+    from joint_editor.probes import Probe
 
 # Named explicitly rather than from `__name__`: this module is started as
 # `python -m joint_editor.server`, so `__name__` is `"__main__"` here - which
@@ -245,6 +255,7 @@ class Bridge:
         self._fuse_seconds = DEFAULT_FUSE_SECONDS
         self._cursor_line: int | None = None
         self._knob: Knob | None = None
+        self._probe: Probe | None = None
         self._knob_runs = KnobRuns(self._knob_run)
         # `Viewport.show()` blocks forever if it spawned the server (it runs
         # the poll loop that keeps the background websocket thread alive);
@@ -270,8 +281,9 @@ class Bridge:
         logger.debug("run: %s against %s", self._module_path, self._fixture_path)
         # Before the Run rather than after it: the source just changed, so
         # the Knob's literal has probably moved even when the Run itself
-        # fails - and a Knob on source that no longer parses is no Knob.
-        self._refresh_knob()
+        # fails - and a Knob on source that no longer parses is no Knob. The
+        # Probe moves with it, and this Run is the one that observes it.
+        self._refresh_cursor()
 
         pushed, diagnostics = self._run(self._source)
         return {"pushed": pushed, "diagnostics": diagnostics}
@@ -280,6 +292,10 @@ class Bridge:
         """Note where the cursor is, and offer the Panel a Knob for the variable there.
 
         See `joint_editor.knobs` for what counts as a variable with a Knob.
+
+        Where there is no Knob, a `Probe` may be offered instead
+        (`joint_editor.probes`, ADR-0014) - a variable whose value only a Run
+        can say. That one costs a Run, which a cursor move never used to.
 
         The buffer comes with it rather than being remembered from the last
         Run: the cursor moves on every keystroke and the Run behind it is
@@ -290,8 +306,23 @@ class Bridge:
         self._module_path = request["module_path"]
         self._source = request["module_source"]
         self._cursor_line = request.get("line")
-        knob = self._refresh_knob()
-        return {"knob": None if knob is None else {"name": knob.name, "line": knob.line}}
+        previous = self._probe
+        knob = self._refresh_cursor()
+
+        # Arriving on a probed variable, and leaving one, both change what
+        # the viewport should be showing - so a cursor move is a reason to
+        # Run (ADR-0014), which it never was before. Only when the Probe
+        # actually changed: the caret moving within one line, or between two
+        # lines that have no Probe, changes nothing to draw. The Run goes
+        # through `KnobRuns` so that scrolling the caret down a file
+        # coalesces to wherever it stopped, exactly as a drag does.
+        if self._probe != previous and self._source is not None:
+            self._knob_runs.submit(self._source)
+
+        return {
+            "knob": None if knob is None else {"name": knob.name, "line": knob.line},
+            "probe": None if self._probe is None else {"name": self._probe.name, "line": self._probe.line},
+        }
 
     def close(self) -> None:
         """Shut down the Knob run thread and the Worker."""
@@ -324,7 +355,8 @@ class Bridge:
         with self._run_lock:
             started = time.monotonic()
             try:
-                result = self._worker.run(source, fixture, filename=module_path)
+                probe = self._probe
+                result = self._worker.run(source, fixture, filename=module_path, probe=probe)
             except (AmbiguousJointClassError, NoJointClassFoundError) as exc:
                 logger.info("no single Joint class in %s: %s", module_path, exc)
                 return False, [_diagnostic_dict(str(exc), "error")]
@@ -339,6 +371,13 @@ class Bridge:
                 # withheld changed nothing on screen, and a panel announcing
                 # it would be describing geometry nobody is looking at.
                 self._panel.show_run(result)
+                # Against the Probe this Run was given, not the one the
+                # cursor is on now: the cursor may have moved on while the
+                # Run was in flight, and that move has a Run of its own
+                # coming. Reporting these observations under the new name
+                # would put one variable's value beside another's label.
+                if probe is not None and probe == self._probe:
+                    self._panel.show_probe(probe, result.probes)
 
         diagnostics = [
             _diagnostic_dict(d.message, d.severity, d.line) for d in diagnostics_from_result(result)
@@ -356,19 +395,34 @@ class Bridge:
             logger.debug("  %s: %s", diagnostic["severity"], diagnostic["message"])
         return pushed, diagnostics
 
-    # ---- Knobs --------------------------------------------------------------------------------
+    # ---- Knobs and Probes ---------------------------------------------------------------------
 
-    def _refresh_knob(self) -> Knob | None:
-        """Re-resolve the Knob against the source in hand and tell the Panel.
+    def _refresh_cursor(self) -> Knob | None:
+        """Re-resolve what the cursor is on against the source in hand, and tell the Panel.
 
         Called whenever either half of "which variable is the cursor on"
-        moves: the cursor, or the text under it.
+        moves: the cursor, or the text under it. Answers with the Knob,
+        which is the half a caller acts on; the Probe it also resolves is
+        left on `self._probe` for the next Run to observe.
         """
         knob = None
+        probe = None
         if self._source is not None and self._cursor_line is not None:
             knob = find_knob(self._source, self._cursor_line, previous=self._knob)
+            # Only where there is no Knob: the two are the outcomes of one
+            # question (ADR-0014), and a variable whose value the source
+            # already states does not need a Run to say what it holds.
+            if knob is None:
+                probe = find_probe(self._source, self._cursor_line)
         self._knob = knob
         self._panel.show_knob(knob, self._turn_knob)
+        # Acknowledged before it is answered: the readout appears with the
+        # cursor and fills in when the Run it caused comes back, rather than
+        # the variable going unmentioned until then. A Probe that is the
+        # same as the one showing keeps whatever that Run already put there.
+        if probe != self._probe:
+            self._panel.show_probe(probe)
+        self._probe = probe
         return knob
 
     def _turn_knob(self, value: Any) -> None:

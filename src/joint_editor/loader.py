@@ -14,8 +14,13 @@ get `AmbiguousJointClassError` and can offer a picker. None raises
 from __future__ import annotations
 
 import types
+from typing import TYPE_CHECKING
+from typing import Any
 
 from compas_timber.connections import Joint
+
+if TYPE_CHECKING:
+    import ast
 
 
 class NoJointClassFoundError(ValueError):
@@ -43,25 +48,40 @@ class AmbiguousJointClassError(ValueError):
         return (self.__class__, (self.candidates,))
 
 
-def find_joint_classes(source: str, filename: str = "<joint_module>") -> tuple[type, ...]:
-    """Execute `source` in a fresh namespace and return the `Joint` subclasses it defines.
+def find_joint_classes(
+    program: str | ast.Module,
+    filename: str = "<joint_module>",
+    *,
+    extra_globals: dict[str, Any] | None = None,
+) -> tuple[type, ...]:
+    """Execute `program` in a fresh namespace and return the `Joint` subclasses it defines.
 
     Imported bases are excluded; the order is definition order.
 
     Parameters
     ----------
-    source
-        The Joint Module's text.
+    program
+        The Joint Module, as its text or as the tree it parses to. A tree,
+        because a Run may have an observation of its own inserted into it
+        (`joint_editor.probes`, ADR-0014) - and inserting that as text would
+        move every line number after it, which the editor's diagnostics
+        point at.
     filename
         The name the module is compiled under, and what tracebacks report.
+    extra_globals
+        Names bound in the module's namespace before it executes. The one
+        caller is a Run seeding its Probe observer; a Joint Module has no
+        way to ask for anything here.
 
     Returns
     -------
-    Every `Joint` subclass defined in `source`, in definition order.
+    Every `Joint` subclass defined in `program`, in definition order.
     """
     module = types.ModuleType(filename)
     module.__dict__["__file__"] = filename
-    code = compile(source, filename, "exec")
+    if extra_globals:
+        module.__dict__.update(extra_globals)
+    code = compile(program, filename, "exec")
     # Executing the developer's own module is what this tool is for; the
     # source is theirs, opened in their editor, and already trusted.
     exec(code, module.__dict__)  # noqa: S102
@@ -74,17 +94,19 @@ def find_joint_classes(source: str, filename: str = "<joint_module>") -> tuple[t
 
 
 def select_joint_class(
-    source: str,
+    program: str | ast.Module,
     filename: str = "<joint_module>",
     *,
     preferred_name: str | None = None,
+    extra_globals: dict[str, Any] | None = None,
 ) -> type:
     """Selects the `Joint` subclass a Fixture runs.
 
     `preferred_name` is the Fixture's stored `joint_class` choice, used only
     to disambiguate when the module defines several candidates.
+    `extra_globals` is passed through to `find_joint_classes`.
     """
-    candidates = find_joint_classes(source, filename)
+    candidates = find_joint_classes(program, filename, extra_globals=extra_globals)
 
     if not candidates:
         message = f"no Joint subclass is defined in {filename}"

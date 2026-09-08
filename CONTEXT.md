@@ -41,16 +41,20 @@ Any geometry a Run emits for the viewport: final beam geometry, blanks, indexed 
 _Avoid_: visual, layer, overlay, preview
 
 **Debug Mark**:
-Something a Joint Module says about itself from inside `add_features()`, through an importable package whose calls are no-ops outside a Worker. Either a **Debug Draw** (a Drawable — a bisector plane, a candidate frame) which reaches the viewport, or a **Debug Value** (a number or index the developer wants to watch) which reaches the strip beneath the Sweep slider. Identified by label; a label emitted twice in one Run is a sequence, and a label missing from a Run means its branch wasn't taken.
-_Avoid_: debug geometry, trace, log, probe
+Something a Joint Module says about itself from inside `add_features()`, through an importable package whose calls are no-ops outside a Worker. Either a **Debug Draw** (a Drawable — a bisector plane, a candidate frame) which reaches the viewport, or a **Debug Value** (a number or index the developer wants to watch) which reaches the strip beneath the Sweep slider. Identified by label; a label emitted twice in one Run is a sequence, and a label missing from a Run means its branch wasn't taken. Asked for in the module's own source, and so still there when the developer looks elsewhere — unlike a **Probe**, which the cursor asks for and the cursor takes away.
+_Avoid_: debug geometry, trace, log
 
 **Panel**:
 The tool's own UI inside the viewport — the elements drawn over the viewer's canvas, as opposed to anything the viewer supplies itself. Declared in Python and rendered by our overlay (ADR-0012); every element is identified by an id and carries a label, so a Panel is a list of named things rather than a layout.
 _Avoid_: HUD, widget, toolbar, controls
 
 **Knob**:
-The control the Panel offers for one value in the Joint Module, chosen by that value's Python type — a number gets a slider. The cursor picks which variable has one; dragging it rewrites that value's literal in the buffer, so the file is always what the viewport is showing. Distinct from a **Role Binding**, which maps beams to parameters and involves no UI.
+The control the Panel offers for one value in the Joint Module, chosen by that value's Python type — a number gets a slider. The cursor picks which variable has one; dragging it rewrites that value's literal in the buffer, so the file is always what the viewport is showing. Only a literal gets one, since only a literal can be written back — a variable the cursor lands on whose value the source cannot state gets a **Probe** instead. Distinct from a **Role Binding**, which maps beams to parameters and involves no UI.
 _Avoid_: binding, widget, handle, parameter, slider
+
+**Probe**:
+The other thing the cursor can pick out: a variable whose value the source cannot state, watched by the Run rather than controlled. Standing on `face = self.cross_beam.ref_sides[facing_index]` draws that frame in the viewport; standing on a variable holding a number reports it in the Panel. Read, never dragged, and it writes nothing — which is what distinguishes it from a **Knob**, the outcome the same cursor gets when the value *is* a literal. Distinct from a **Debug Mark**, which the Joint Module asks for in its own source and which outlives looking away.
+_Avoid_: watch, inspect, hover, evaluate
 
 **Live** / **Stale**:
 A per-beam property of what the viewport is showing. Live means the geometry came from the most recent Run, even if errors are attached to it. Stale means that Run produced no geometry for that beam and an earlier Run's geometry is standing in — always rendered ghosted.

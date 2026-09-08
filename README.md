@@ -58,6 +58,10 @@ VS Code extension  ──stdio JSON──>  joint_editor.server  ──>  Worker
   cursor on a number in your joint and a slider for it appears in the
   viewport; drag it and the number in your file changes as the beams move.
   See [Dragging a value](#dragging-a-value).
+- **Probe** ([src/joint_editor/probes.py](src/joint_editor/probes.py)) — put
+  the cursor on a variable holding a frame and that frame is drawn in the
+  viewport; on one holding a number and the number is read out in the Panel.
+  Nothing is added to your file. See [Looking at a value](#looking-at-a-value).
 - **`debug` package** ([packages/joint-editor-debug/](packages/joint-editor-debug/))
   — `debug.show(geometry, "label")` from inside your joint draws that geometry
   in the viewport. Outside the tool the call does nothing, so the line can stay
@@ -417,10 +421,49 @@ Any literal assigned to a single dotted name gets one — a module constant, a
 local inside `add_features()`, or `self.taper = 4.0` where a joint keeps its
 own numbers. An increment does too: `self.setback += 10` gets a slider on the
 `10`, labelled `self.setback +=` so it can't be read as the variable's value.
-`depth = width * 2` does not, since there is nothing to write a value into, and
-neither does a Fixture parameter, which isn't in the module at all. The full
-list of what does and doesn't, plus how to add a kind, is
-[docs/knobs.md](docs/knobs.md).
+`depth = width * 2` does not, since there is nothing to write a value into —
+that line gets a Probe instead. A Fixture parameter gets neither, since it
+isn't in the module at all. The full list of what does and doesn't, plus how
+to add a kind, is [docs/knobs.md](docs/knobs.md).
+
+## Looking at a value
+
+Most of what a joint computes is not a number you would drag. Put the cursor
+on the line that computes it instead:
+
+```python
+face = self.cross_beam.ref_sides[facing_index]
+```
+
+The frame appears in the viewport, labelled, as a square patch at its own
+origin — and disappears when you move the cursor off the line. Nothing was
+added to your file, and nothing has to be taken back out.
+
+That is a **Probe** (CONTEXT.md): the same cursor as a Knob, asking the same
+question, on a variable whose value the source cannot state. A value that is
+geometry is drawn; anything else — an index, a dict of incidences — is read
+out in the Panel:
+
+```python
+incidence = beam_ref_side_incidence(self.main_beam, self.cross_beam)   # {0: 3.14, 1: 1.57, …}
+facing_index = min(incidence, key=lambda i: incidence[i])              # 1
+```
+
+The Panel also says when the line *didn't run* this Run, which is usually the
+more useful thing to have found out: a branch not taken looks exactly like a
+value that isn't geometry, until something tells you which it was.
+
+A Probe reads, and never writes: no edit, no undo entry, nothing to commit.
+That is the whole difference from a Knob, and the reason it costs nothing to
+land on one by accident. It does cost a Run, since only a Run knows what the
+variable held — a warm one, so single-digit milliseconds.
+
+Probes do not replace `debug.show()`. A Probe is bound to where your cursor
+is, so it cannot mark an unnamed expression, cannot hold two things on screen
+at once, and is gone the moment you look away; `debug.show()` does all three
+and ships with the module. The deliberate mark and the glance
+([docs/probes.md](docs/probes.md),
+[ADR-0014](docs/adr/0014-the-cursor-probes-a-value-only-the-run-knows.md)).
 
 ## Tests
 

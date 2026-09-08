@@ -16,6 +16,11 @@ Things worth trying, in rough order of interest:
   `self.taper = 4.0` in `__init__` - and put the cursor on it. A slider
   appears in the viewport, and dragging it rewrites that number here while the
   beams follow. A trailing comment sets its range: `TAPER = 4.0  # 0..12`.
+- Put the cursor on the `face = ...` line in `cutting_plane` instead. That
+  frame is drawn in the viewport for as long as you stand there, with nothing
+  added to this file - and the line above it reads out `facing_index` as a
+  plain number. A variable whose value only a Run can say gets watched rather
+  than dragged.
 - Break something on purpose - misspell `cutting_plane`, or `raise` inside
   `add_features()`. The error lands as a red squiggle, and the last good
   geometry greys out rather than vanishing.

@@ -21,6 +21,15 @@ Run activates via the separate `debug` package's `listen()` for the
 duration of `process_joinery()`, so any `debug.show()` call a Joint Module
 makes from inside `add_features()` lands on `RunResult.debug_marks` in call
 order.
+
+The Probe channel (ADR-0014) shares that collector and nothing else. A Run
+given a `Probe` compiles an instrumented tree (`joint_editor.probes`) whose
+inserted call is bound to `collector.observe` in the module's own globals -
+not routed through the `debug` package's context variable, so it works
+wherever the probed line happens to be: at module level while the classes
+are being defined, in `__init__`, or inside `add_features()`. A probed value
+that is a Drawable becomes a `DebugMark` under the variable's name as well,
+which is what puts it in the viewport.
 """
 
 from __future__ import annotations
@@ -37,18 +46,24 @@ import debug
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
 from joint_editor.loader import select_joint_class
+from joint_editor.probes import OBSERVER
+from joint_editor.probes import PROBE_LIMIT
+from joint_editor.probes import REPR_LIMIT
+from joint_editor.probes import instrument
 from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
 from joint_editor.result import DebugMarkFailure
 from joint_editor.result import FeatureFailure
 from joint_editor.result import LoadFailure
+from joint_editor.result import ProbeObservation
 from joint_editor.result import RefSideFrame
 from joint_editor.result import RunResult
 from joint_editor.result import SyntaxFailure
 
 if TYPE_CHECKING:
     from joint_editor.fixture import Fixture
+    from joint_editor.probes import Probe
 
 
 class _DebugCollector:
@@ -67,6 +82,27 @@ class _DebugCollector:
     def __init__(self) -> None:
         self.marks: list[DebugMark] = []
         self.failures: list[DebugMarkFailure] = []
+        self.probes: list[ProbeObservation] = []
+
+    def observe(self, name: str, value: Any) -> None:
+        """Take one Probe observation: the value `name` held where it was bound.
+
+        Not a `Sink` method - this one is called from the module's own
+        globals, by the node `joint_editor.probes` inserted, rather than
+        through the `debug` package.
+
+        Unlike `record`, a value that is not a Drawable is not a failure
+        here: nobody wrote a call, the cursor is simply on a variable
+        holding a number, and the number is the answer. It reaches the Panel
+        as a `repr` either way, and reaches the viewport as well when there
+        is geometry to draw.
+        """
+        if len(self.probes) >= PROBE_LIMIT:
+            return
+        drawable = _is_drawable(value)
+        if drawable:
+            self.marks.append(DebugMark(label=name, geometry=value))
+        self.probes.append(ProbeObservation(name=name, value=_short_repr(value), drawable=drawable))
 
     def record(self, geometry: Any, label: str) -> None:
         if not _is_drawable(geometry):
@@ -85,6 +121,20 @@ class _DebugCollector:
             )
             return
         self.marks.append(DebugMark(label=label, geometry=geometry))
+
+
+def _short_repr(value: Any) -> str:
+    """`value` as one line of text for the Panel, however badly it behaves.
+
+    A `repr` in the developer's own module is code like any other in it, so
+    it can raise or run long; neither is allowed to cost the Run its result.
+    """
+    try:
+        text = repr(value)
+    except Exception as exc:  # noqa: BLE001 - a developer's own __repr__ is not this Run's failure
+        return f"<{type(value).__name__}: repr raised {type(exc).__name__}>"
+    text = " ".join(text.split())
+    return text if len(text) <= REPR_LIMIT else text[: REPR_LIMIT - 1] + "\u2026"
 
 
 def _is_drawable(geometry: Any) -> bool:
@@ -132,7 +182,13 @@ def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> Run
     return RunResult(beams=beams, load_failure=failure)
 
 
-def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> RunResult:
+def run(
+    source: str,
+    fixture: Fixture,
+    *,
+    filename: str = "<joint_module>",
+    probe: Probe | None = None,
+) -> RunResult:
     """Runs a Joint Module's class against a Fixture and returns its beams' geometry.
 
     Class selection follows ADR-0011: the Fixture's stored `joint_class`
@@ -140,9 +196,30 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
     `NoJointClassFoundError`/`AmbiguousJointClassError` (see `joint_editor.loader`)
     propagate to the caller uncaught, since those are class-selection
     outcomes rather than Run failures.
+
+    `probe` is the variable the cursor is on (ADR-0014). The Run observes it
+    where the module binds it and reports what it held on
+    `RunResult.probes` - plus, when it is geometry, as a `DebugMark` under
+    the variable's own name. A Probe naming a line this source no longer has
+    simply observes nothing, which is the ordinary state of a buffer edited
+    since the cursor last moved.
+
+    Purity is unaffected (ADR-0002): the observation is inserted into the
+    program, not remembered between Runs, and it changes no value.
     """
+    collector = _DebugCollector()
     try:
-        joint_class = select_joint_class(source, filename, preferred_name=fixture.joint_class)
+        program = source if probe is None else instrument(source, probe)
+    except (SyntaxError, ValueError) as exc:
+        return _stale_result(fixture, SyntaxFailure(message=str(exc), line=getattr(exc, "lineno", None)))
+
+    try:
+        joint_class = select_joint_class(
+            program,
+            filename,
+            preferred_name=fixture.joint_class,
+            extra_globals={OBSERVER: collector.observe},
+        )
     except SyntaxError as exc:
         return _stale_result(fixture, SyntaxFailure(message=str(exc), line=exc.lineno))
     except (NoJointClassFoundError, AmbiguousJointClassError):
@@ -162,8 +239,8 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
     # `add_features()` - and any `debug.show()` calls inside it - runs
     # synchronously inside `process_joinery()` (compas_timber's own
     # `TimberModel.process_joinery`), so that's the whole window this Run
-    # needs to listen on.
-    collector = _DebugCollector()
+    # needs to listen on. A Probe needs no window: its observer was bound
+    # into the module's globals above, and has been live since.
     with debug.listen(collector):
         joining_errors = model.process_joinery()
 
@@ -198,4 +275,5 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
         beams=tuple(beam_results),
         debug_marks=tuple(collector.marks),
         debug_mark_failures=tuple(collector.failures),
+        probes=tuple(collector.probes),
     )

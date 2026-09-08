@@ -13,10 +13,12 @@ each Run it pushed, and about where the cursor is. Pushes rather than Runs on
 purpose - a Run withheld by the ghosting fuse changed nothing on screen, and
 a panel that announced it would be describing geometry nobody is looking at.
 
-The two elements differ in kind, and `show_knob` is where that shows: the
+The elements differ in kind, and `show_knob` is where that shows: the
 geometry readout is added once and lives as long as the bridge, while the
 Knob (`joint_editor.knobs`, docs/knobs.md) comes and goes with the cursor and
-must survive being dragged while it does.
+must survive being dragged while it does. The Probe readout
+(`joint_editor.probes`, ADR-0014) comes and goes with the cursor too, but has
+nothing to survive - it is replaced outright by every Run.
 """
 
 from __future__ import annotations
@@ -26,17 +28,22 @@ from typing import Any
 
 from joint_editor.panel import Panel
 from joint_editor.panel import Readout
+from joint_editor.probes import PROBE_LIMIT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Sequence
 
     from joint_editor.knobs import Knob
+    from joint_editor.probes import Probe
+    from joint_editor.result import ProbeObservation
     from joint_editor.result import RunResult
 
 # The elements this panel can hold, named because tests and any future
 # caller should reach them by the same names the renderer echoes back.
 GEOMETRY = "geometry"
 KNOB = "knob"
+PROBE = "probe"
 
 
 def _describe(result: RunResult) -> tuple[str, str]:
@@ -63,6 +70,33 @@ def _describe(result: RunResult) -> tuple[str, str]:
     return f"{live} live · {stale} stale", "warn"
 
 
+def _observed(observations: Sequence[ProbeObservation]) -> tuple[str, str]:
+    """What the Probe readout says about what a Run saw, as (value, tone).
+
+    Three outcomes, and the middle one is the reason this exists rather than
+    the readout simply showing a `repr`:
+
+    - **Nothing.** The line did not run this Run - a branch not taken, or a
+      Probe pointing into source the buffer has since moved. Said in words,
+      because an empty readout and a variable holding an empty value look
+      identical otherwise.
+    - **One value.** Its `repr`, and the tone says whether it also reached
+      the viewport: geometry is drawn, a number is only ever read here.
+    - **Several.** A probed line inside a loop, reported as a sequence in
+      call order like a twice-emitted Debug Mark label. The count leads,
+      since "this ran nine times" is usually the surprise.
+    """
+    if not observations:
+        return "not reached this Run", "warn"
+
+    tone = "ok" if observations[0].drawable else "muted"
+    if len(observations) == 1:
+        return observations[0].value, tone
+
+    count = f"{PROBE_LIMIT}+" if len(observations) >= PROBE_LIMIT else str(len(observations))
+    return f"{count} values \u00b7 {observations[0].value}", tone
+
+
 class EditorPanel(Panel):
     """The panel the bridge installs on its viewport.
 
@@ -82,6 +116,10 @@ class EditorPanel(Panel):
         # every other element here it comes and goes, so what it is *now* has
         # to be remembered to know whether the next one replaces it.
         self._knob: Knob | None = None
+        # The Probe, when the cursor is on a variable no literal can
+        # describe. Comes and goes the same way, and for the same reason has
+        # to be remembered.
+        self._probe: Probe | None = None
 
     def show_run(self, result: RunResult) -> None:
         """Report a Run that reached the viewport."""
@@ -120,3 +158,41 @@ class EditorPanel(Panel):
             # Appended, so the Knob sits under the geometry readout: the thing
             # you are doing, below the thing that says whether it worked.
             self.add(knob.element(KNOB, on_change))
+
+    def show_probe(self, probe: Probe | None, observations: Sequence[ProbeObservation] | None = None) -> None:
+        """Report what the cursor's variable held, or take the last report away.
+
+        Called twice per Probe and the two calls differ: once when the
+        cursor arrives, before any Run has looked, and again when the Run
+        that observes it comes back. The first is what makes the readout
+        appear at once rather than a Run later - a variable the developer is
+        looking at should be acknowledged before it is answered.
+
+        Which is why `observations` is `None` rather than empty for the
+        first of those. An empty sequence is a Run that looked and saw
+        nothing, which is a real finding about the code - a branch not taken
+        - and must not read as a Run that has not happened yet.
+
+        Unlike `show_knob` there is nothing to preserve across a replacement:
+        a Probe is read, never dragged, so a new value can simply be set on
+        the element that is already there.
+        """
+        with self._lock:
+            if probe is None:
+                if self._probe is not None:
+                    self.remove(PROBE)
+                    self._probe = None
+                return
+
+            value, tone = ("waiting for a Run", "muted") if observations is None else _observed(observations)
+            if self._probe is not None and self._probe.name == probe.name:
+                readout = self[PROBE]
+                assert isinstance(readout, Readout)  # noqa: S101 - PROBE is only ever a Readout
+                readout.set(value, tone)
+                self._probe = probe
+                return
+
+            if self._probe is not None:
+                self.remove(PROBE)
+            self._probe = probe
+            self.add(Readout(PROBE, probe.name, value=value, tone=tone))

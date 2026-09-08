@@ -24,10 +24,12 @@ let viewportOpened = false;
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 // How long the cursor has to sit still before the bridge is told where it
-// is. Shorter than the Run debounce because nothing expensive happens at the
-// other end - the bridge parses the buffer and hands the panel a Knob - and
-// because a control that takes a third of a second to appear reads as one
-// that appeared by accident.
+// is. Shorter than the Run debounce because a control that takes a third of
+// a second to appear reads as one that appeared by accident. Landing on a
+// variable whose value only a Run can say does cost a Run at the other end
+// (ADR-0014), but a warm one is single-digit milliseconds and the bridge
+// coalesces them, so this stays sized for how it feels rather than for what
+// it costs.
 const CURSOR_DEBOUNCE_MS = 150;
 
 let cursorTimer: ReturnType<typeof setTimeout> | undefined;
@@ -209,9 +211,10 @@ function applyBufferEdit(edit: BufferEdit): void {
 
 /**
  * Tells the bridge where the cursor is, so it can offer a Knob for the
- * variable under it. Whether there *is* one is entirely the bridge's call -
- * this side does not look at the line, only at whether the file is a Joint
- * Module at all.
+ * variable under it - or, where the source cannot say what that variable
+ * holds, a Probe that draws it (ADR-0014). Which of the two, or neither, is
+ * entirely the bridge's call - this side does not look at the line, only at
+ * whether the file is a Joint Module at all.
  *
  * Never starts a bridge: clicking around in a Python file is not a reason to
  * spawn a Worker, and until a Run has happened there is no viewport for a

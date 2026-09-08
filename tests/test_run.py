@@ -10,6 +10,9 @@ from compas_brep import Brep
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
 from joint_editor.loader import AmbiguousJointClassError
+from joint_editor.probes import PROBE_LIMIT
+from joint_editor.probes import REPR_LIMIT
+from joint_editor.probes import Probe
 from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import FeatureFailure
 from joint_editor.result import LoadFailure
@@ -18,6 +21,7 @@ from joint_editor.run import run
 from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE
 from tests.conftest import DEBUG_MARK_SOURCE
 from tests.conftest import FEATURE_FAILURE_SOURCE
+from tests.conftest import PROBE_SOURCE
 from tests.conftest import RAISE_AT_CLASS_DEFINITION_SOURCE
 from tests.conftest import SYNTAX_ERROR_SOURCE
 from tests.conftest import T_BUTT_JOINT_SOURCE
@@ -310,3 +314,145 @@ def test_a_non_geometry_mark_is_reported_rather_than_dropped_silently():
     message = result.debug_mark_failures[0].message
     assert "a-value" in message
     assert "str" in message
+
+
+# --- Probes: what the cursor's variable held ----------------------------
+
+
+def _probe_line(source: str, name: str) -> int:
+    """The 1-based line `name` is assigned on in `source`."""
+    for number, text in enumerate(source.split("\n"), 1):
+        if text.strip().startswith(f"{name} ="):
+            return number
+    message = f"no assignment to {name!r} in the source"
+    raise AssertionError(message)
+
+
+def test_a_probed_geometry_variable_is_reported_and_also_drawn():
+    # Both, and that is the point of the feature: the Panel says what it is,
+    # the viewport shows it, and neither needed a `debug.show()` in the file.
+    source = PROBE_SOURCE
+    probe = Probe(name="origin", line=_probe_line(source, "origin"))
+
+    result = run(source, t_fixture(), probe=probe)
+
+    assert [(p.name, p.drawable) for p in result.probes] == [("origin", True)]
+    assert [(m.label, type(m.geometry).__name__) for m in result.debug_marks] == [("origin", "Point")]
+
+
+def test_a_probed_plain_value_is_reported_and_is_not_a_failure():
+    # Unlike `debug.show()`, which reports a non-Drawable as a warning
+    # because someone wrote a draw call for it. Nobody wrote this one.
+    source = PROBE_SOURCE
+    probe = Probe(name="count", line=_probe_line(source, "count"))
+
+    result = run(source, t_fixture(), probe=probe)
+
+    assert [(p.name, p.value, p.drawable) for p in result.probes] == [("count", "4", False)]
+    assert result.debug_marks == ()
+    assert result.debug_mark_failures == ()
+
+
+def test_a_probed_line_in_a_loop_is_observed_once_per_pass_in_order():
+    source = PROBE_SOURCE
+    probe = Probe(name="considered", line=_probe_line(source, "considered"))
+
+    result = run(source, t_fixture(), probe=probe)
+
+    assert [p.value for p in result.probes] == ["61.0", "61.0"]  # once per beam
+
+
+def test_a_probed_line_in_a_branch_not_taken_is_observed_never():
+    source = PROBE_SOURCE
+    probe = Probe(name="pocket", line=_probe_line(source, "pocket"))
+
+    result = run(source, t_fixture(), probe=probe)  # default params: mill_depth is falsy
+
+    assert result.probes == ()
+
+
+def test_a_probe_changes_nothing_about_the_geometry_the_run_produces():
+    # The observation is inserted into the program, so this is the claim
+    # that matters most: what you see is what the file produces.
+    source = PROBE_SOURCE
+    probe = Probe(name="origin", line=_probe_line(source, "origin"))
+
+    without = run(source, t_fixture())
+    with_probe = run(source, t_fixture(), probe=probe)
+
+    assert without.probes == ()
+    for plain, probed in zip(without.beams, with_probe.beams, strict=True):
+        assert plain.mesh.to_vertices_and_faces() == probed.mesh.to_vertices_and_faces()
+
+
+def test_a_probe_pointing_into_source_that_has_moved_on_observes_nothing():
+    # The buffer is edited between the cursor moving and the Run happening,
+    # routinely. Nothing to observe is not a failure.
+    result = run(PROBE_SOURCE, t_fixture(), probe=Probe(name="origin", line=999))
+
+    assert result.probes == ()
+    assert result.load_failure is None
+
+
+def test_a_probe_does_not_make_a_syntax_error_something_else():
+    result = run(SYNTAX_ERROR_SOURCE, t_fixture(), probe=Probe(name="face", line=1))
+
+    assert isinstance(result.load_failure, SyntaxFailure)
+    assert result.probes == ()
+
+
+def test_one_probe_cannot_flood_a_run_with_observations():
+    # A probed line inside a mesh-building loop is tens of thousands of
+    # values, each of which would be pickled out of the Worker and drawn.
+    source = """
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        for i in range(1000):
+            counted = i
+"""
+
+    result = run(source, t_fixture(), probe=Probe(name="counted", line=_probe_line(source, "counted")))
+
+    assert len(result.probes) == PROBE_LIMIT
+
+
+def test_a_value_whose_repr_raises_costs_its_own_line_and_nothing_else():
+    source = """
+from compas_timber.connections import TButtJoint
+
+
+class Awkward:
+    def __repr__(self):
+        raise RuntimeError("no repr for you")
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        awkward = Awkward()
+"""
+
+    result = run(source, t_fixture(), probe=Probe(name="awkward", line=_probe_line(source, "awkward")))
+
+    assert result.load_failure is None
+    assert "repr raised RuntimeError" in result.probes[0].value
+
+
+def test_a_long_repr_is_cut_to_one_line_for_the_panel():
+    source = """
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        wordy = "x" * 5000
+"""
+
+    result = run(source, t_fixture(), probe=Probe(name="wordy", line=_probe_line(source, "wordy")))
+
+    assert len(result.probes[0].value) == REPR_LIMIT

@@ -115,6 +115,27 @@ class DebugMark:
 
 
 @dataclass(frozen=True)
+class ProbeObservation:
+    """What a `Probe` saw: one value the cursor's variable held during this Run.
+
+    ADR-0014. `value` is a `repr` rather than the object, because the Panel
+    shows a line of text and because a value that cannot be pickled must not
+    be able to take a whole Run's result down on its way out of the Worker.
+    `drawable` says whether the object itself also went to the viewport as a
+    `DebugMark` under the same name.
+
+    A list rather than one of these: a probed line inside a loop is observed
+    every time it runs, in order, exactly as a twice-emitted `DebugMark`
+    label is a sequence. A probed line in a branch this Run did not take
+    produces none at all.
+    """
+
+    name: str
+    value: str
+    drawable: bool
+
+
+@dataclass(frozen=True)
 class BeamResult:
     """One beam's outcome.
 
@@ -143,3 +164,4 @@ class RunResult:
     load_failure: SyntaxFailure | LoadFailure | WorkerDeath | None = None
     debug_marks: tuple[DebugMark, ...] = field(default_factory=tuple)
     debug_mark_failures: tuple[DebugMarkFailure, ...] = field(default_factory=tuple)
+    probes: tuple[ProbeObservation, ...] = field(default_factory=tuple)

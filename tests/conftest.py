@@ -103,6 +103,26 @@ class MyTButtJoint(TButtJoint):
 """
 
 
+# A joint whose `add_features()` binds a geometry variable, a plain-value
+# variable, and one inside a per-beam loop - the three things a Probe can
+# land on (ADR-0014). None of them is a literal, so none has a Knob.
+PROBE_SOURCE = """
+from compas.geometry import Point
+from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        origin = Point(0, 0, 0)
+        count = len(self.elements) * 2
+        for beam in self.elements:
+            considered = beam.width + 1
+        if self.mill_depth:
+            pocket = Point(1, 1, 1)
+"""
+
+
 # Loops forever inside `add_features()` - `process_joinery()` never returns,
 # simulating the "accidental infinite loop" case a Worker leash (issue 06)
 # must cut short.

@@ -297,7 +297,8 @@ def find_knob(source: str, line: int, previous: Knob | None = None) -> Knob | No
 
     # Every assignment on the line, not just the first: `x = "a"; y = 5` has
     # two, and the one with a control is the one the developer means.
-    for name, label, node in _assignments_at(tree, line):
+    for assignment in assignments_at(tree, line):
+        name, label, node = assignment.name, assignment.label, assignment.value
         # Everything downstream rewrites one line in place, so a value spread
         # over several of them is not a Knob - it is an edit.
         if node.lineno != node.end_lineno:
@@ -353,6 +354,26 @@ def turn(source: str, knob: Knob, value: Any) -> tuple[str, Edit]:
 # ---- finding the assignment ---------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class Assignment:
+    """One assignment the cursor is inside, as `assignments_at` reports it.
+
+    The shared answer to "which variable is the cursor on", which two
+    features ask (ADR-0014): a `Knob` when the value is a literal some
+    `Control` claims, and a `Probe` (`joint_editor.probes`) when it is not.
+
+    `statement` is the whole assignment, which is what an injected
+    observation is placed after; `value` is its right-hand side, which is
+    what a literal is read from. `label` differs from `name` only for an
+    augmented assignment - see `Knob`.
+    """
+
+    name: str
+    label: str
+    statement: ast.stmt
+    value: ast.expr
+
+
 def _target_name(target: ast.expr) -> str | None:
     """The name an assignment writes to, as it is written in the source.
 
@@ -377,8 +398,8 @@ def _target_name(target: ast.expr) -> str | None:
     return ".".join(reversed(parts))
 
 
-def _assignments_at(tree: ast.AST, line: int) -> list[tuple[str, str, ast.expr]]:
-    """Every assignment containing `line`, as (name, label, value), tightest first.
+def assignments_at(tree: ast.AST, line: int) -> list[Assignment]:
+    """Every assignment containing `line`, tightest first.
 
     Any nesting level, and any dotted target: a local in `add_features` and
     an attribute set in `__init__` are both as draggable as a module
@@ -409,10 +430,10 @@ def _assignments_at(tree: ast.AST, line: int) -> list[tuple[str, str, ast.expr]]
             continue
         end = node.end_lineno or node.lineno
         if node.lineno <= line <= end:
-            found.append((end - node.lineno, node.col_offset, name, label, value))
+            found.append((end - node.lineno, node.col_offset, Assignment(name, label, node, value)))
     # Tightest span first, then leftmost: a one-line assignment inside a
     # multi-line one is the one the cursor is actually in.
-    return [(name, label, value) for _, _, name, label, value in sorted(found, key=lambda f: f[:2])]
+    return [assignment for _, _, assignment in sorted(found, key=lambda f: f[:2])]
 
 
 def _claim(value: Any, comment: str | None) -> Control | None:

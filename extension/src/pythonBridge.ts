@@ -30,7 +30,7 @@ export interface RunResponse {
   diagnostics: RunDiagnostic[];
 }
 
-/** Where the cursor is, so the bridge can offer a Knob for the variable it
+/** Where the cursor is, so the bridge can offer a Knob or a Probe for the variable it
  * is on. `line` is 1-based, as the wire protocol counts lines everywhere. */
 export interface CursorRequest {
   modulePath: string;
@@ -205,11 +205,12 @@ export class PythonBridge implements vscode.Disposable {
   }
 
   /**
-   * Reports the cursor. Cheap on this side and cheap on the other - it
-   * parses the buffer and hands the panel a Knob or takes one away - which
+   * Reports the cursor. Cheap on this side, and on the other it parses the
+   * buffer and hands the panel a Knob or a Probe, or takes one away - which
    * is what lets it go on every settled cursor move rather than only when
    * something looks bindable, a judgement the extension is not allowed to
-   * make (ADR-0005).
+   * make (ADR-0005). The response says which of the two the bridge offered;
+   * nothing here needs it, since both are drawn in the viewport.
    */
   async cursor(request: CursorRequest): Promise<void> {
     await this.send("cursor", {

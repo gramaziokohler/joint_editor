@@ -9,10 +9,14 @@ from __future__ import annotations
 from compas.datastructures import Mesh
 
 from joint_editor.knobs import find_knob
+from joint_editor.probes import PROBE_LIMIT
+from joint_editor.probes import Probe
 from joint_editor.result import BeamResult
+from joint_editor.result import ProbeObservation
 from joint_editor.result import RunResult
 from joint_editor.ui import GEOMETRY
 from joint_editor.ui import KNOB
+from joint_editor.ui import PROBE
 from joint_editor.ui import EditorPanel
 
 
@@ -228,3 +232,121 @@ def test_a_knob_and_a_run_do_not_disturb_each_other():
 
     assert _element(panel, GEOMETRY)["value"] == "1 beam live"
     assert _element(panel, KNOB)["value"] == 12.0
+
+
+# ---- the probe slot ----------------------------------------------------------------------------
+
+
+def _probe_element(panel: EditorPanel) -> dict | None:
+    found = [e for e in panel.state()["elements"] if e["id"] == PROBE]
+    return found[0] if found else None
+
+
+def _seen(value: str, *, drawable: bool = False) -> ProbeObservation:
+    return ProbeObservation(name="face", value=value, drawable=drawable)
+
+
+def test_a_probed_variable_is_acknowledged_before_it_is_answered():
+    # The cursor arrives, the Run that observes it is milliseconds away, and
+    # in between the variable should not go unmentioned.
+    panel = EditorPanel()
+
+    panel.show_probe(Probe(name="face", line=4))
+
+    element = _probe_element(panel)
+    assert element is not None
+    assert (element["label"], element["value"]) == ("face", "waiting for a Run")
+
+
+def test_what_the_run_saw_replaces_what_it_was_waiting_for():
+    panel = EditorPanel()
+    probe = Probe(name="face", line=4)
+    panel.show_probe(probe)
+
+    panel.show_probe(probe, [_seen("Frame(point=Point(x=0.0))", drawable=True)])
+
+    assert _probe_element(panel)["value"] == "Frame(point=Point(x=0.0))"
+
+
+def test_a_drawn_value_and_a_read_one_are_toned_differently():
+    # The one distinction the readout has to carry: geometry is also in the
+    # viewport, a number is only ever here.
+    panel = EditorPanel()
+    probe = Probe(name="face", line=4)
+
+    panel.show_probe(probe, [_seen("Frame(...)", drawable=True)])
+    drawn = _probe_element(panel)["tone"]
+    panel.show_probe(probe, [_seen("4.0")])
+
+    assert (drawn, _probe_element(panel)["tone"]) == ("ok", "muted")
+
+
+def test_a_line_the_run_never_reached_says_so_rather_than_showing_nothing():
+    # An empty readout and a variable holding an empty value look identical
+    # otherwise, and they are entirely different things to have found out.
+    panel = EditorPanel()
+    probe = Probe(name="face", line=4)
+    panel.show_probe(probe, [_seen("Frame(...)")])
+
+    panel.show_probe(probe, [])
+
+    assert _probe_element(panel)["value"] == "not reached this Run"
+
+
+def test_a_run_that_saw_nothing_does_not_read_as_a_run_that_has_not_happened():
+    # The two are one argument apart on the way in, and entirely different
+    # findings on the way out: "your branch was not taken" against "wait".
+    panel = EditorPanel()
+    probe = Probe(name="face", line=4)
+
+    panel.show_probe(probe)
+    waiting = _probe_element(panel)["value"]
+    panel.show_probe(probe, [])
+
+    assert (waiting, _probe_element(panel)["value"]) == ("waiting for a Run", "not reached this Run")
+
+
+def test_a_probed_line_in_a_loop_leads_with_how_many_times_it_ran():
+    panel = EditorPanel()
+
+    panel.show_probe(Probe(name="face", line=4), [_seen("1.0"), _seen("2.0"), _seen("3.0")])
+
+    assert _probe_element(panel)["value"] == "3 values \u00b7 1.0"
+
+
+def test_a_capped_sequence_does_not_claim_to_be_the_whole_of_it():
+    panel = EditorPanel()
+
+    panel.show_probe(Probe(name="face", line=4), [_seen("1.0")] * PROBE_LIMIT)
+
+    assert _probe_element(panel)["value"].startswith(f"{PROBE_LIMIT}+ values")
+
+
+def test_moving_the_cursor_off_a_probed_variable_takes_its_readout_away():
+    panel = EditorPanel()
+    panel.show_probe(Probe(name="face", line=4), [_seen("Frame(...)")])
+
+    panel.show_probe(None)
+
+    assert _probe_element(panel) is None
+
+
+def test_moving_to_another_probed_variable_relabels_the_readout():
+    panel = EditorPanel()
+    panel.show_probe(Probe(name="face", line=4), [_seen("Frame(...)")])
+
+    panel.show_probe(Probe(name="plane", line=9))
+
+    assert _probe_element(panel)["label"] == "plane"
+
+
+def test_a_probe_and_a_knob_do_not_disturb_each_other():
+    # They are the two outcomes of one question, and the bridge offers at
+    # most one at a time - but the panel must not lose one to the other.
+    panel = EditorPanel()
+    panel.show_knob(find_knob("depth = 12.0\n", 1), lambda value: None)
+
+    panel.show_probe(Probe(name="face", line=4), [_seen("Frame(...)")])
+
+    ids = [e["id"] for e in panel.state()["elements"]]
+    assert ids == [GEOMETRY, KNOB, PROBE]
