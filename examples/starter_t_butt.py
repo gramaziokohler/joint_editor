@@ -12,6 +12,10 @@ Things worth trying, in rough order of interest:
   *geometry*; marking a plain value (an int, a string) reports it in the
   Problems panel instead, since drawing values is `debug.value()` and that
   is v2.
+- Add a number of your own - `TAPER = 4.0` at the top of the file, or
+  `self.taper = 4.0` in `__init__` - and put the cursor on it. A slider
+  appears in the viewport, and dragging it rewrites that number here while the
+  beams follow. A trailing comment sets its range: `TAPER = 4.0  # 0..12`.
 - Break something on purpose - misspell `cutting_plane`, or `raise` inside
   `add_features()`. The error lands as a red squiggle, and the last good
   geometry greys out rather than vanishing.

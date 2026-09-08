@@ -57,6 +57,46 @@ def test_an_element_belongs_to_one_panel():
         Panel().add(element)
 
 
+def test_an_element_can_be_removed_again():
+    # A Knob follows the cursor onto a variable and off it again, so the
+    # panel has to hold something that comes and goes.
+    panel = Panel()
+    panel.add(Readout("geometry", "Geometry"))
+    panel.add(Slider("knob", "depth", min=0, max=10))
+
+    panel.remove("knob")
+
+    assert [e["id"] for e in panel.state()["elements"]] == ["geometry"]
+
+
+def test_removing_an_element_changes_the_version():
+    panel = Panel()
+    panel.add(Readout("geometry", "Geometry"))
+    before = panel.version
+
+    panel.remove("geometry")
+
+    assert panel.version != before
+
+
+def test_removing_an_element_that_is_not_there_is_an_error():
+    # Same reason an interaction for an unknown id is: it means this list
+    # and whatever tracks it have drifted apart.
+    with pytest.raises(KeyError):
+        Panel().remove("knob")
+
+
+def test_a_removed_element_is_released_rather_than_left_pointing_at_the_panel():
+    panel = Panel()
+    element = panel.add(Readout("geometry", "Geometry"))
+
+    panel.remove("geometry")
+    version = panel.version
+    element.set("something else")
+
+    assert panel.version == version
+
+
 # ---- version --------------------------------------------------------------------------------
 #
 # The renderer re-renders only when `version` changes, so every rule about

@@ -21,8 +21,25 @@ Wire protocol, one JSON object per line:
     <- {"id": 1, "ok": true, "pushed": bool,
         "diagnostics": [{"message": str, "severity": "error"|"warning", "line": int|null}]}
 
-    -> {"id": 2, "cmd": "shutdown"}
-    <- {"id": 2, "ok": true}
+    -> {"id": 2, "cmd": "cursor", "module_path": str, "module_source": str,
+        "line": int}
+    <- {"id": 2, "ok": true, "knob": {"name": str, "line": int} | null}
+
+    -> {"id": 3, "cmd": "shutdown"}
+    <- {"id": 3, "ok": true}
+
+Two messages travel the other way with no request behind them, both from a
+Knob being dragged in the viewport (`joint_editor.knobs`) rather than from
+anything the extension asked for:
+
+    <- {"event": "edit", "path": str, "line": int, "start": int, "end": int,
+        "text": str}
+    <- {"event": "diagnostics", "path": str, "diagnostics": [...]}
+
+`edit` is a replacement the extension applies to the buffer: `line` is
+1-based like a diagnostic's, `start` and `end` are character offsets into
+it. `diagnostics` is the same list a Run response carries, for the Runs a
+drag causes that the extension never asked for.
 
 A malformed request or an exception outside the Run contract itself (a bad
 Fixture file, an ambiguous/missing Joint class - neither of which is a
@@ -48,6 +65,7 @@ from typing import Any, Optional, Sequence
 from . import logs
 from .fixture import Fixture
 from .loader import AmbiguousJointClass, NoJointClassFound
+from .knobs import Knob, find_knob, turn
 from .loop import DEFAULT_FUSE_SECONDS, FuseState, decide_push, diagnostics_from_result
 from .ui import EditorPanel
 from .viewport import DEFAULT_HOST, DEFAULT_PORT, Viewport
@@ -85,15 +103,97 @@ def _claim_protocol_stream() -> Any:
     return os.fdopen(protocol_fd, "w", buffering=1)
 
 
+class Wire:
+    """The stdio protocol stream, serialized.
+
+    Responses are written from the stdio thread; a Knob's `edit` and
+    `diagnostics` events are written from whichever thread the drag reached
+    (the viewer's own server thread, and the Knob runner). Two threads
+    writing JSON lines to one pipe without this produce a line neither of
+    them sent.
+    """
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self._lock = threading.Lock()
+
+    def send(self, message: dict) -> None:
+        line = json.dumps(message)
+        with self._lock:
+            self._stream.write(line + "\n")
+            self._stream.flush()
+
+
+class KnobRuns:
+    """Runs the Joint Module again for each value a Knob drag produces, on
+    its own thread and only ever for the newest one.
+
+    Two reasons it is not done inline in the drag's handler. A handler runs
+    while holding the panel's lock (`docs/panel.md`), so a Run in one blocks
+    every poll for as long as it takes - up to the whole two-second leash if
+    the joint hangs at some value, which is exactly the value a developer
+    drags to. And a drag posts every 60 ms while a Run costs single-digit
+    milliseconds to low tens: without coalescing, letting go of the slider
+    would leave a queue of Runs for values nobody is looking at any more.
+
+    Dropping intermediate values is the right thing rather than a
+    concession: a Sweep is a way of looking (CONTEXT.md), and what you are
+    looking at is where the thumb is now.
+    """
+
+    def __init__(self, run: Any) -> None:
+        self._run = run
+        self._pending: Optional[str] = None
+        self._changed = threading.Condition()
+        self._closed = False
+        self._thread = threading.Thread(target=self._loop, name="joint-editor-knob", daemon=True)
+        self._thread.start()
+
+    def submit(self, source: str) -> None:
+        """Queues `source` as the only thing worth running, replacing
+        whatever had not started yet."""
+        with self._changed:
+            self._pending = source
+            self._changed.notify()
+
+    def close(self) -> None:
+        with self._changed:
+            self._closed = True
+            self._changed.notify()
+
+    def _loop(self) -> None:
+        while True:
+            with self._changed:
+                while self._pending is None and not self._closed:
+                    self._changed.wait()
+                if self._closed:
+                    return
+                source, self._pending = self._pending, None
+            try:
+                self._run(source)
+            except Exception:
+                # A Knob Run has no request to fail: nobody is waiting on a
+                # response for it, so an exception that escaped here would
+                # take the thread down and stop the slider working with no
+                # sign of why.
+                logger.exception("knob run failed")
+
+
 class Bridge:
     """Owns the one Worker, one Viewport and one Panel this bridge process
     serves for its whole lifetime, plus the ghosting fuse's state across
-    Runs."""
+    Runs and the Knob the cursor is currently on."""
 
     def __init__(
-        self, host: str, port: int, open_browser: bool = True, custom_frontend: bool = True
+        self,
+        wire: "Wire",
+        host: str,
+        port: int,
+        open_browser: bool = True,
+        custom_frontend: bool = True,
     ) -> None:
         logger.info("bridge starting (host=%s port=%s open_browser=%s)", host, port, open_browser)
+        self._wire = wire
         self._worker = Worker(timeout=LIVE_LOOP_TIMEOUT)
         # The viewport draws the geometry; the panel says what the geometry
         # *is*. Both are served on the same port, and both are decided here
@@ -104,6 +204,22 @@ class Bridge:
             host=host, port=port, custom_frontend=custom_frontend, panel=self._panel
         )
         self._fuse_state = FuseState()
+        # Runs happen on two threads - the stdio one for what the extension
+        # asks for, the Knob one for what a drag causes - and the Worker is
+        # one subprocess behind one pipe. Serialized here rather than in
+        # `Worker`, which is a one-Run-at-a-time object by construction and
+        # has no reason to grow a lock for this bridge's benefit.
+        self._run_lock = threading.Lock()
+        # What the last message said the editor is looking at. A Knob is
+        # resolved against this - the buffer as of the last keystroke, which
+        # is newer than the last Run whenever the debounce is still running.
+        self._module_path: Optional[str] = None
+        self._source: Optional[str] = None
+        self._fixture_path: Optional[str] = None
+        self._fuse_seconds = DEFAULT_FUSE_SECONDS
+        self._cursor_line: Optional[int] = None
+        self._knob: Optional[Knob] = None
+        self._knob_runs = KnobRuns(self._knob_run)
         # `Viewport.show()` blocks forever if it spawned the server (it runs
         # the poll loop that keeps the background websocket thread alive);
         # this bridge's own stdio loop is what keeps the process alive
@@ -120,31 +236,79 @@ class Bridge:
         self._viewport_thread.start()
 
     def handle_run(self, request: dict) -> dict:
-        fixture_path = request["fixture_path"]
-        module_path = request["module_path"]
-        logger.debug("run: %s against %s", module_path, fixture_path)
+        self._module_path = request["module_path"]
+        self._source = request["module_source"]
+        self._fixture_path = request["fixture_path"]
+        self._fuse_seconds = float(request.get("fuse_seconds", DEFAULT_FUSE_SECONDS))
+        logger.debug("run: %s against %s", self._module_path, self._fixture_path)
+        # Before the Run rather than after it: the source just changed, so
+        # the Knob's literal has probably moved even when the Run itself
+        # fails - and a Knob on source that no longer parses is no Knob.
+        self._refresh_knob()
+
+        pushed, diagnostics = self._run(self._source)
+        return {"pushed": pushed, "diagnostics": diagnostics}
+
+    def handle_cursor(self, request: dict) -> dict:
+        """Takes note of where the cursor is, and offers the Panel a Knob for
+        the variable it landed on (`joint_editor.knobs`).
+
+        The buffer comes with it rather than being remembered from the last
+        Run: the cursor moves on every keystroke and the Run behind it is
+        300 ms of idle away, so the source a Knob's span points into has to
+        be the one the editor is showing right now, not the one that was
+        last drawn.
+        """
+        self._module_path = request["module_path"]
+        self._source = request["module_source"]
+        self._cursor_line = request.get("line")
+        knob = self._refresh_knob()
+        return {"knob": None if knob is None else {"name": knob.name, "line": knob.line}}
+
+    def close(self) -> None:
+        logger.info("bridge closing")
+        self._knob_runs.close()
+        self._worker.close()
+
+    # ---- Runs ---------------------------------------------------------------------------------
+
+    def _run(self, source: str) -> tuple[bool, list[dict]]:
+        """One Run of `source` against the current Fixture, pushed if the
+        ghosting fuse allows, as (pushed, diagnostics).
+
+        Shared by the two things that cause a Run - the extension asking for
+        one and a Knob being dragged - so a value reached by dragging is
+        drawn, ghosted and reported exactly like one reached by typing.
+        """
+        module_path, fixture_path = self._module_path, self._fixture_path
+        if module_path is None or fixture_path is None:
+            # A Knob can be dragged before the first Run has told this bridge
+            # which Fixture the module is paired with. Nothing to run against.
+            return False, []
         try:
             fixture = Fixture.from_json(fixture_path)
         except Exception as exc:
             logger.warning("fixture %s did not load: %s", fixture_path, exc)
-            return {"pushed": False, "diagnostics": [_diagnostic_dict(f"fixture: {exc}", "error")]}
+            return False, [_diagnostic_dict(f"fixture: {exc}", "error")]
 
-        started = time.monotonic()
-        try:
-            result = self._worker.run(request["module_source"], fixture, filename=module_path)
-        except (AmbiguousJointClass, NoJointClassFound) as exc:
-            logger.info("no single Joint class in %s: %s", module_path, exc)
-            return {"pushed": False, "diagnostics": [_diagnostic_dict(str(exc), "error")]}
-        elapsed_ms = (time.monotonic() - started) * 1000
+        with self._run_lock:
+            started = time.monotonic()
+            try:
+                result = self._worker.run(source, fixture, filename=module_path)
+            except (AmbiguousJointClass, NoJointClassFound) as exc:
+                logger.info("no single Joint class in %s: %s", module_path, exc)
+                return False, [_diagnostic_dict(str(exc), "error")]
+            elapsed_ms = (time.monotonic() - started) * 1000
 
-        fuse_seconds = float(request.get("fuse_seconds", DEFAULT_FUSE_SECONDS))
-        self._fuse_state, pushed = decide_push(self._fuse_state, result, now=time.monotonic(), fuse_seconds=fuse_seconds)
-        if pushed:
-            self._viewport.push(result)
-            # Told about the push rather than the Run: a Run the fuse withheld
-            # changed nothing on screen, and a panel announcing it would be
-            # describing geometry nobody is looking at.
-            self._panel.show_run(result)
+            self._fuse_state, pushed = decide_push(
+                self._fuse_state, result, now=time.monotonic(), fuse_seconds=self._fuse_seconds
+            )
+            if pushed:
+                self._viewport.push(result)
+                # Told about the push rather than the Run: a Run the fuse
+                # withheld changed nothing on screen, and a panel announcing
+                # it would be describing geometry nobody is looking at.
+                self._panel.show_run(result)
 
         diagnostics = [
             _diagnostic_dict(d.message, d.severity, d.line) for d in diagnostics_from_result(result)
@@ -160,14 +324,65 @@ class Bridge:
         )
         for diagnostic in diagnostics:
             logger.debug("  %s: %s", diagnostic["severity"], diagnostic["message"])
-        return {"pushed": pushed, "diagnostics": diagnostics}
+        return pushed, diagnostics
 
-    def close(self) -> None:
-        logger.info("bridge closing")
-        self._worker.close()
+    # ---- Knobs --------------------------------------------------------------------------------
+
+    def _refresh_knob(self) -> Optional[Knob]:
+        """Re-resolves the Knob against the source in hand and tells the
+        Panel. Called whenever either half of "which variable is the cursor
+        on" moves: the cursor, or the text under it."""
+        knob = None
+        if self._source is not None and self._cursor_line is not None:
+            knob = find_knob(self._source, self._cursor_line, previous=self._knob)
+        self._knob = knob
+        self._panel.show_knob(knob, self._turn_knob)
+        return knob
+
+    def _turn_knob(self, value: Any) -> None:
+        """One tick of a drag: rewrite the literal, tell the editor, run it.
+
+        On the viewer's server thread, holding the panel's lock, so it does
+        the two cheap things itself and hands the Run to `KnobRuns`. The
+        source it rewrites is this bridge's own copy, which is what makes a
+        drag work at all: VS Code only hears about the edit afterwards, and
+        the next tick cannot wait for the buffer to come back.
+        """
+        knob, source, line = self._knob, self._source, self._cursor_line
+        if knob is None or source is None or line is None:
+            return
+
+        rewritten, edit = turn(source, knob, value)
+        if rewritten == source:
+            return
+        self._source = rewritten
+        # The new literal may be shorter or longer than the old one, so the
+        # span the next tick rewrites has moved. Re-resolved rather than
+        # adjusted, and `previous` keeps the slider's range from being
+        # recomputed out from under the drag producing it.
+        self._knob = find_knob(rewritten, line, previous=knob) or knob
+
+        self._wire.send({"event": "edit", "path": self._module_path, **edit.as_dict()})
+        self._knob_runs.submit(rewritten)
+
+    def _knob_run(self, source: str) -> None:
+        """A Run caused by a drag rather than by a request, on `KnobRuns`'s
+        thread. Its diagnostics have no response to ride back on, so they go
+        as an event - otherwise a value dragged into an error would leave the
+        last Run's squiggles standing until the developer typed something."""
+        _, diagnostics = self._run(source)
+        self._wire.send(
+            {"event": "diagnostics", "path": self._module_path, "diagnostics": diagnostics}
+        )
 
 
-def _serve(bridge: Bridge, stdin: Any, stdout: Any) -> None:
+# Every request the extension can send, and the method that answers it. A
+# `cmd` absent from here is a broken request rather than a failed one, and
+# is answered as such.
+HANDLERS = {"run": Bridge.handle_run, "cursor": Bridge.handle_cursor}
+
+
+def _serve(bridge: Bridge, stdin: Any, wire: Wire) -> None:
     for line in stdin:
         line = line.strip()
         if not line:
@@ -176,8 +391,7 @@ def _serve(bridge: Bridge, stdin: Any, stdout: Any) -> None:
             request = json.loads(line)
         except json.JSONDecodeError as exc:
             logger.error("invalid JSON from the extension: %s", exc)
-            stdout.write(json.dumps({"ok": False, "error": f"invalid JSON: {exc}"}) + "\n")
-            stdout.flush()
+            wire.send({"ok": False, "error": f"invalid JSON: {exc}"})
             continue
 
         request_id = request.get("id")
@@ -185,24 +399,22 @@ def _serve(bridge: Bridge, stdin: Any, stdout: Any) -> None:
 
         if cmd == "shutdown":
             logger.info("shutdown requested")
-            stdout.write(json.dumps({"id": request_id, "ok": True}) + "\n")
-            stdout.flush()
+            wire.send({"id": request_id, "ok": True})
             return
 
-        if cmd == "run":
-            try:
-                response = bridge.handle_run(request)
-                response.update(id=request_id, ok=True)
-            except Exception as exc:  # a bridge bug, not a Run failure - surfaces rather than hangs
-                logger.exception("bridge error handling run #%s", request_id)
-                response = {"id": request_id, "ok": False, "error": str(exc)}
-            stdout.write(json.dumps(response) + "\n")
-            stdout.flush()
+        handler = HANDLERS.get(cmd)
+        if handler is None:
+            logger.error("unknown cmd %r", cmd)
+            wire.send({"id": request_id, "ok": False, "error": f"unknown cmd: {cmd!r}"})
             continue
 
-        logger.error("unknown cmd %r", cmd)
-        stdout.write(json.dumps({"id": request_id, "ok": False, "error": f"unknown cmd: {cmd!r}"}) + "\n")
-        stdout.flush()
+        try:
+            response = handler(bridge, request)
+            response.update(id=request_id, ok=True)
+        except Exception as exc:  # a bridge bug, not a Run failure - surfaces rather than hangs
+            logger.exception("bridge error handling %s #%s", cmd, request_id)
+            response = {"id": request_id, "ok": False, "error": str(exc)}
+        wire.send(response)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -227,18 +439,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # neither step touches.
     logs.configure()
 
-    protocol_out = _claim_protocol_stream()
+    wire = Wire(_claim_protocol_stream())
     bridge = Bridge(
+        wire,
         host=args.host,
         port=args.port,
         open_browser=not args.no_browser,
         custom_frontend=not args.stock_frontend,
     )
-    protocol_out.write(json.dumps({"event": "ready"}) + "\n")
-    protocol_out.flush()
+    wire.send({"event": "ready"})
     logger.info("ready")
     try:
-        _serve(bridge, sys.stdin, protocol_out)
+        _serve(bridge, sys.stdin, wire)
     finally:
         bridge.close()
     # The Viewport's background server thread (compas_threejs's own uvicorn

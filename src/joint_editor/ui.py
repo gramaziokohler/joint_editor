@@ -3,24 +3,33 @@ each one says.
 
 `joint_editor.panel` is the mechanism - element types, state, interactions,
 routes. This is the one panel this project builds out of it, and the place
-every future addition goes: a Sweep `Slider`, a Debug Value strip, a toggle
-for the indexed `ref_sides`. Keeping the two apart is what makes those
-additions Python-only edits in one file rather than changes to a transport.
+every future addition goes: a Debug Value strip, a toggle for the indexed
+`ref_sides`. Keeping the two apart is what makes those additions Python-only
+edits in one file rather than changes to a transport.
 
-The bridge owns one of these for its lifetime and tells it about each Run it
-pushed. It is told about pushes rather than Runs on purpose: a Run withheld
-by the ghosting fuse changed nothing on screen, and a panel that announced
-it would be describing geometry nobody is looking at.
+The bridge owns one of these for its lifetime and tells it two things: about
+each Run it pushed, and about where the cursor is. Pushes rather than Runs on
+purpose - a Run withheld by the ghosting fuse changed nothing on screen, and
+a panel that announced it would be describing geometry nobody is looking at.
+
+The two elements differ in kind, and `show_knob` is where that shows: the
+geometry readout is added once and lives as long as the bridge, while the
+Knob (`joint_editor.knobs`, docs/knobs.md) comes and goes with the cursor and
+must survive being dragged while it does.
 """
 
 from __future__ import annotations
 
+from typing import Any, Callable, Optional
+
+from .knobs import Knob
 from .panel import Panel, Readout
 from .result import RunResult
 
-# The one element there is today. Named because tests and any future caller
-# should reach it by the same name the renderer echoes back.
+# The elements this panel can hold, named because tests and any future
+# caller should reach them by the same names the renderer echoes back.
 GEOMETRY = "geometry"
+KNOB = "knob"
 
 
 def _describe(result: RunResult) -> tuple[str, str]:
@@ -62,8 +71,44 @@ class EditorPanel(Panel):
         self._geometry = self.add(
             Readout(GEOMETRY, "Geometry", value="waiting for a Run", tone="muted")
         )
+        # The Knob, when the cursor is on a variable that has one. Unlike
+        # every other element here it comes and goes, so what it is *now* has
+        # to be remembered to know whether the next one replaces it.
+        self._knob: Optional[Knob] = None
 
     def show_run(self, result: RunResult) -> None:
         """Reports a Run that reached the viewport."""
         value, tone = _describe(result)
         self._geometry.set(value, tone)
+
+    def show_knob(self, knob: Optional[Knob], on_change: Callable[[Any], None]) -> None:
+        """Offers a control for the variable the cursor is on, or takes the
+        last one away when it moved somewhere without one.
+
+        Three cases, and the middle one is the whole point: the same variable
+        with a new value *updates* the existing element rather than replacing
+        it, because a control rebuilt underneath a drag loses the drag. The
+        Knob's `shape` is what "the same" means - it excludes the value, which
+        changes on every tick of one.
+
+        Under the panel's lock, so a swap is one version to a poll rather than
+        two with an empty panel in between.
+        """
+        with self._lock:
+            if knob is None:
+                if self._knob is not None:
+                    self.remove(KNOB)
+                    self._knob = None
+                return
+
+            if self._knob is not None and self._knob.shape == knob.shape:
+                knob.control.update(self[KNOB], knob.value)
+                self._knob = knob
+                return
+
+            if self._knob is not None:
+                self.remove(KNOB)
+            self._knob = knob
+            # Appended, so the Knob sits under the geometry readout: the thing
+            # you are doing, below the thing that says whether it worked.
+            self.add(knob.element(KNOB, on_change))

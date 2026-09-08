@@ -30,8 +30,37 @@ export interface RunResponse {
   diagnostics: RunDiagnostic[];
 }
 
+/** Where the cursor is, so the bridge can offer a Knob for the variable it
+ * is on. `line` is 1-based, as the wire protocol counts lines everywhere. */
+export interface CursorRequest {
+  modulePath: string;
+  moduleSource: string;
+  line: number;
+}
+
+/** One replacement in a Joint Module's buffer, sent by the bridge when a
+ * Knob is dragged in the viewport. `line` is 1-based; `start` and `end` are
+ * character offsets into it. */
+export interface BufferEdit {
+  path: string;
+  line: number;
+  start: number;
+  end: number;
+  text: string;
+}
+
+/**
+ * What the bridge says without being asked. Both come from a Knob drag: the
+ * developer is turning a slider in the browser, and nothing on this side
+ * requested any of it.
+ */
+export interface BridgeEvents {
+  onEdit(edit: BufferEdit): void;
+  onDiagnostics(path: string, diagnostics: RunDiagnostic[]): void;
+}
+
 interface PendingRequest {
-  resolve: (response: RunResponse) => void;
+  resolve: (message: Record<string, unknown>) => void;
   reject: (error: Error) => void;
 }
 
@@ -49,7 +78,13 @@ export class PythonBridge implements vscode.Disposable {
   private nextId = 1;
   private disposed = false;
 
-  constructor(pythonPath: string, args: string[], cwd: string, private readonly log: Logger) {
+  constructor(
+    pythonPath: string,
+    args: string[],
+    cwd: string,
+    private readonly log: Logger,
+    private readonly events: BridgeEvents,
+  ) {
     this.process = cp.spawn(pythonPath, ["-m", "joint_editor.server", ...args], { cwd });
 
     // `ready` must have a failure path for every way startup can fail, or a
@@ -123,6 +158,17 @@ export class PythonBridge implements vscode.Disposable {
       resolveReady();
       return;
     }
+    if (message.event === "edit") {
+      this.events.onEdit(message as unknown as BufferEdit);
+      return;
+    }
+    if (message.event === "diagnostics") {
+      this.events.onDiagnostics(
+        message.path as string,
+        (message.diagnostics as RunDiagnostic[] | undefined) ?? [],
+      );
+      return;
+    }
 
     const id = message.id as number | undefined;
     if (id === undefined) {
@@ -135,10 +181,7 @@ export class PythonBridge implements vscode.Disposable {
     this.pending.delete(id);
 
     if (message.ok) {
-      request.resolve({
-        pushed: Boolean(message.pushed),
-        diagnostics: (message.diagnostics as RunDiagnostic[] | undefined) ?? [],
-      });
+      request.resolve(message);
     } else {
       request.reject(new Error((message.error as string | undefined) ?? "unknown joint-editor bridge error"));
     }
@@ -148,36 +191,53 @@ export class PythonBridge implements vscode.Disposable {
     return this.ready;
   }
 
-  run(request: RunRequest): Promise<RunResponse> {
+  async run(request: RunRequest): Promise<RunResponse> {
+    const message = await this.send("run", {
+      module_path: request.modulePath,
+      module_source: request.moduleSource,
+      fixture_path: request.fixturePath,
+      fuse_seconds: request.fuseSeconds,
+    });
+    return {
+      pushed: Boolean(message.pushed),
+      diagnostics: (message.diagnostics as RunDiagnostic[] | undefined) ?? [],
+    };
+  }
+
+  /**
+   * Reports the cursor. Cheap on this side and cheap on the other - it
+   * parses the buffer and hands the panel a Knob or takes one away - which
+   * is what lets it go on every settled cursor move rather than only when
+   * something looks bindable, a judgement the extension is not allowed to
+   * make (ADR-0005).
+   */
+  async cursor(request: CursorRequest): Promise<void> {
+    await this.send("cursor", {
+      module_path: request.modulePath,
+      module_source: request.moduleSource,
+      line: request.line,
+    });
+  }
+
+  private send(cmd: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (this.disposed || !this.process.stdin) {
       return Promise.reject(new Error("joint-editor bridge is not running"));
     }
     const id = this.nextId++;
     const startedAt = Date.now();
-    this.log.debug(`run #${id} -> ${request.modulePath}`);
-    return new Promise<RunResponse>((resolve, reject) => {
+    this.log.debug(`${cmd} #${id} ->`);
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
       this.pending.set(id, {
-        resolve: (response) => {
-          this.log.debug(
-            `run #${id} <- ${Date.now() - startedAt}ms pushed=${response.pushed} ` +
-              `diagnostics=${response.diagnostics.length}`,
-          );
-          resolve(response);
+        resolve: (message) => {
+          this.log.debug(`${cmd} #${id} <- ${Date.now() - startedAt}ms`);
+          resolve(message);
         },
         reject: (error) => {
-          this.log.warn(`run #${id} failed after ${Date.now() - startedAt}ms: ${error.message}`);
+          this.log.warn(`${cmd} #${id} failed after ${Date.now() - startedAt}ms: ${error.message}`);
           reject(error);
         },
       });
-      const payload = {
-        id,
-        cmd: "run",
-        module_path: request.modulePath,
-        module_source: request.moduleSource,
-        fixture_path: request.fixturePath,
-        fuse_seconds: request.fuseSeconds,
-      };
-      this.process.stdin!.write(JSON.stringify(payload) + "\n");
+      this.process.stdin!.write(JSON.stringify({ id, cmd, ...payload }) + "\n");
     });
   }
 

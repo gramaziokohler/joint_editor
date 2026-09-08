@@ -41,3 +41,5 @@ Deferred, in no particular order: the Fixture editing UI, the Role Binding UI, t
 ## Known risk
 
 The Sweep slider and the camera-locked rotation slider were described as where much of the real pain lies, and they are in **Out**. If v1 lands and feels like a viewer rather than a tool, that is the first thing to pull forward — and it is now small for a different reason than ADR-0010 assumed: not `compas_threejs`'s `Slider`, which cannot be updated or removed once added, but this project's own Panel (ADR-0012, [docs/panel.md](panel.md)), where a slider is a `Slider(...)` in `joint_editor.ui` and no browser-side change at all.
+
+That is what happened, one layer down from where this paragraph expected it: a **Knob** (ADR-0013, [docs/knobs.md](knobs.md)) drags a numeric literal in the Joint Module rather than a Fixture parameter, chosen by putting the cursor on it. The Sweep as CONTEXT.md defines it — dragging a Fixture parameter — remains **Out**.

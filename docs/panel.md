@@ -25,6 +25,21 @@ The bridge owns one `EditorPanel` for its lifetime, hands it to
 `Viewport.connect(panel=...)`, and tells it about each Run that reached the
 viewport ([server.py](../src/joint_editor/server.py)).
 
+## Elements that come and go
+
+Most of the panel is added once in `EditorPanel.__init__` and lives as long as
+the bridge. A Knob does not: it follows the cursor onto a variable and off it
+again, through `Panel.remove(id)`.
+
+Two things to copy from `EditorPanel.show_knob` if you add another:
+
+- **Update in place when you can.** Removing and re-adding an element to change
+  its value replaces the DOM node the developer is dragging. Compare whatever
+  identity means for your element — for a Knob it is `Knob.shape`, which
+  deliberately excludes the value — and only rebuild when that changed.
+- **Swap under `self._lock`.** A remove and an add are two version bumps, and a
+  poll landing between them sees a panel with a hole in it.
+
 ## Adding a control
 
 **Python only.** Add it in [ui.py](../src/joint_editor/ui.py), in
@@ -102,8 +117,9 @@ nested under it would be answered with a 404 by the mount. Guarded by a test.
 | `Slider` | in | `on_change(float)`, clamped to range; `step` is a renderer hint, not enforced |
 | `Button` | in | `on_press()`; no state, so a press never changes `version` |
 
-Only `Readout` has a consumer today. The others are tested but unused —
-`Slider` is what the Sweep (CONTEXT.md) is meant to be built on.
+`Readout` and `Slider` have consumers: the geometry line, and the Knob
+([docs/knobs.md](knobs.md)) the cursor puts on a variable. `Toggle` and
+`Button` are tested but unused.
 
 ## Transport
 
@@ -155,7 +171,9 @@ the CSS that hides stock UI selects class names out of a minified bundle
 - **Panel state is polled**, so a change made in Python takes up to 500 ms to
   show. Fine for everything here; a Sweep driven *from* Python would not be.
 - **A handler holds the panel's lock** while it runs, and blocks polls for that
-  long. Nothing today runs long enough to notice.
+  long. The one handler that would run long enough to notice — a Knob's, which
+  causes a Run — hands the Run to its own thread rather than doing it there
+  (`KnobRuns` in `server.py`, and [docs/knobs.md](knobs.md)).
 - **Only the spawning path gets a panel.** Attaching to a viewer already
   listening on the port gets whatever frontend that server serves — the stock
   one, with no overlay. `Viewport.connect` still takes a `panel`; nothing

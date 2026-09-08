@@ -51,8 +51,13 @@ VS Code extension  ──stdio JSON──>  joint_editor.server  ──>  Worker
   greyed out, so you can see it's out of date.
 - **Panel** ([src/joint_editor/ui.py](src/joint_editor/ui.py)) — the tool's own
   UI drawn over the viewer's canvas, declared in Python and rendered by an
-  overlay served from our own copy of the viewer page. Today it says whether
-  the beams on screen are Live or Stale. See [The viewport's UI](#the-viewports-ui).
+  overlay served from our own copy of the viewer page. It says whether the
+  beams on screen are Live or Stale, and holds the Knob. See
+  [The viewport's UI](#the-viewports-ui).
+- **Knob** ([src/joint_editor/knobs.py](src/joint_editor/knobs.py)) — put the
+  cursor on a number in your joint and a slider for it appears in the
+  viewport; drag it and the number in your file changes as the beams move.
+  See [Dragging a value](#dragging-a-value).
 - **`debug` package** ([packages/joint-editor-debug/](packages/joint-editor-debug/))
   — `debug.show(geometry, "label")` from inside your joint draws that geometry
   in the viewport. Outside the tool the call does nothing, so the line can stay
@@ -132,6 +137,10 @@ Now start editing:
   neither has any extent of its own. Marking a plain value instead — an int,
   a string — reports it in the Problems panel rather than the viewport, as
   drawing values is `debug.value()` and that is v2.
+- Put the cursor on any number in the module — add
+  `TAPER = 4.0` and use it somewhere if there isn't one yet. A slider appears
+  in the viewport, and dragging it rewrites that number in your file while the
+  beams follow. See [Dragging a value](#dragging-a-value).
 - Break something on purpose — misspell `cutting_plane`, or `raise` inside
   `add_features()`. The error lands as a red squiggle and the last good
   geometry greys out rather than vanishing.
@@ -342,10 +351,9 @@ whole panel, polled at 500 ms and re-rendered only when its `version` changes;
 state that interaction produced. Interactions are not polled, so dragging a
 `Slider` reaches Python at once.
 
-Today the panel holds one element — whether the beams you're looking at are
-Live or Stale, which the viewport implies by ghosting but never says.
-`Toggle`, `Button` and `Slider` exist and are tested, but nothing uses them
-yet; the Sweep slider is what `Slider` is there for.
+The panel holds two things today: whether the beams you're looking at are Live
+or Stale, which the viewport implies by ghosting but never says, and the Knob
+below. `Toggle` and `Button` exist and are tested, but nothing uses them yet.
 
 Two escape hatches, because the UI-*hiding* half of this is a workaround
 (ADR-0009: upstream has no way to say which stock controls a consumer wants,
@@ -362,6 +370,57 @@ tell "we hid it" from "upstream moved it".
 
 The working guide — how to add a control, what not to break, how to debug it —
 is [docs/panel.md](docs/panel.md).
+
+## Dragging a value
+
+Put the cursor on a number in your Joint Module:
+
+```python
+TAPER = 4.0
+```
+
+A slider labelled `TAPER` appears in the viewport. Drag it and three things
+happen at once: the number in your file changes, the joint re-runs, and the
+beams move. Move the cursor off the line and the slider goes away.
+
+That pairing — a value in the source, a control in the viewport — is a
+**Knob** (CONTEXT.md), and which control you get is decided by the value's
+Python type. Today a number gets a slider; the mechanism is a registry, so a
+`bool` getting a checkbox is a class and one line
+([docs/knobs.md](docs/knobs.md)).
+
+**The range** is 100% either side of the value, so where you started is the
+middle of the slider — `4.0` gives you `0..8`. When that's the wrong range,
+say so in a comment:
+
+```python
+TAPER = 4.0     # 0..12
+ANGLE = 35.0    # range: 0..90 step 5
+SPACING = 20    # 10..60
+```
+
+The `range:` prefix and the step are both optional, and the declaration has to
+be the whole comment — a comment that merely mentions two numbers is a comment.
+It is a plain comment either way, so it costs nothing in the file you ship.
+
+**Ints stay ints.** `SPACING = 20` never comes back as `20.3`, and
+`ANGLE = 35.0` never comes back as `35`. Asking an int for fractions is
+explicit: give it a fractional step.
+
+**The value is written to your buffer, not held somewhere.** The file is always
+what the viewport is showing, ⌘S saves it like any other edit, and ⌘Z undoes it
+— though a drag lands one undo entry per tick, so ⌘Z walks back through a drag
+rather than jumping to where it began
+([ADR-0013](docs/adr/0013-a-knob-is-chosen-by-the-cursor-and-writes-to-the-buffer.md)).
+
+Any literal assigned to a single dotted name gets one — a module constant, a
+local inside `add_features()`, or `self.taper = 4.0` where a joint keeps its
+own numbers. An increment does too: `self.setback += 10` gets a slider on the
+`10`, labelled `self.setback +=` so it can't be read as the variable's value.
+`depth = width * 2` does not, since there is nothing to write a value into, and
+neither does a Fixture parameter, which isn't in the module at all. The full
+list of what does and doesn't, plus how to add a kind, is
+[docs/knobs.md](docs/knobs.md).
 
 ## Tests
 

@@ -286,6 +286,23 @@ class Panel:
             self._bump()
         return element
 
+    def remove(self, element_id: str) -> None:
+        """Removes an element, so a panel can hold something that comes and
+        goes - a Knob follows the cursor onto a variable and off it again.
+
+        An unknown id raises rather than passing quietly, for the same
+        reason `handle` does: it means this list and whatever is tracking
+        it have drifted apart. The removed element is released rather than
+        left pointing at a panel it is no longer in, so it could be added
+        again; nothing does, because rebuilding one is cheaper than
+        remembering which panel it belonged to.
+        """
+        with self._lock:
+            element = self._by_id.pop(element_id)
+            self._elements.remove(element)
+            element._panel = None
+            self._bump()
+
     def __getitem__(self, element_id: str) -> Element:
         with self._lock:
             return self._by_id[element_id]

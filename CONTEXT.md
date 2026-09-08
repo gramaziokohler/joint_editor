@@ -48,6 +48,10 @@ _Avoid_: debug geometry, trace, log, probe
 The tool's own UI inside the viewport — the elements drawn over the viewer's canvas, as opposed to anything the viewer supplies itself. Declared in Python and rendered by our overlay (ADR-0012); every element is identified by an id and carries a label, so a Panel is a list of named things rather than a layout.
 _Avoid_: HUD, widget, toolbar, controls
 
+**Knob**:
+The control the Panel offers for one value in the Joint Module, chosen by that value's Python type — a number gets a slider. The cursor picks which variable has one; dragging it rewrites that value's literal in the buffer, so the file is always what the viewport is showing. Distinct from a **Role Binding**, which maps beams to parameters and involves no UI.
+_Avoid_: binding, widget, handle, parameter, slider
+
 **Live** / **Stale**:
 A per-beam property of what the viewport is showing. Live means the geometry came from the most recent Run, even if errors are attached to it. Stale means that Run produced no geometry for that beam and an earlier Run's geometry is standing in — always rendered ghosted.
 _Avoid_: last good, cached, frozen, fallback

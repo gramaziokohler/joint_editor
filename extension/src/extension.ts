@@ -14,7 +14,7 @@ import * as vscode from "vscode";
 import { fixturePathForModule, isJointModule, moduleUriForFixture } from "./fixtures";
 import { resolvePythonPath } from "./interpreter";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
-import { PythonBridge } from "./pythonBridge";
+import { BufferEdit, PythonBridge, RunDiagnostic } from "./pythonBridge";
 
 let log: Logger;
 let diagnostics: vscode.DiagnosticCollection;
@@ -22,6 +22,23 @@ let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+// How long the cursor has to sit still before the bridge is told where it
+// is. Shorter than the Run debounce because nothing expensive happens at the
+// other end - the bridge parses the buffer and hands the panel a Knob - and
+// because a control that takes a third of a second to appear reads as one
+// that appeared by accident.
+const CURSOR_DEBOUNCE_MS = 150;
+
+let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Edits arriving from a Knob drag, applied strictly in order and counted
+// while in flight. Both matter: each edit's range was computed against the
+// buffer the one before it produced, so applying them out of order writes
+// the wrong characters, and a cursor report sent while any are outstanding
+// would hand the bridge a buffer older than the source it is editing.
+let editQueue: Promise<void> = Promise.resolve();
+let editsInFlight = 0;
 
 function config(resource: vscode.Uri): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration("jointEditor", resource);
@@ -55,7 +72,10 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   // too is how you end up with two.
   const args = ["--host", host, "--port", String(port), "--no-browser"];
   log.info(`starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")} (cwd ${cwd})`);
-  const started = new PythonBridge(pythonPath, args, cwd, log);
+  const started = new PythonBridge(pythonPath, args, cwd, log, {
+    onEdit: applyBufferEdit,
+    onDiagnostics: (path, reported) => publishDiagnostics(vscode.Uri.file(path), reported),
+  });
   await started.waitUntilReady();
   log.info("bridge ready");
   bridge = started;
@@ -131,6 +151,100 @@ function severityFor(severity: string): vscode.DiagnosticSeverity {
   return severity === "error" ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning;
 }
 
+/**
+ * Republishes what the bridge reported, whether it came back from a Run this
+ * extension asked for or arrived on its own from a Knob drag. One function
+ * for both, so a value reached by dragging is squiggled exactly like one
+ * reached by typing.
+ */
+function publishDiagnostics(uri: vscode.Uri, reported: RunDiagnostic[]): void {
+  diagnostics.set(
+    uri,
+    reported.map((diagnostic) => {
+      const zeroBasedLine = diagnostic.line !== null ? Math.max(0, diagnostic.line - 1) : 0;
+      const range = new vscode.Range(zeroBasedLine, 0, zeroBasedLine, Number.MAX_SAFE_INTEGER);
+      const vsDiagnostic = new vscode.Diagnostic(range, diagnostic.message, severityFor(diagnostic.severity));
+      vsDiagnostic.source = "joint-editor";
+      return vsDiagnostic;
+    }),
+  );
+}
+
+/**
+ * Writes a dragged Knob's new value into the buffer - the one place this
+ * extension changes the developer's own file.
+ *
+ * It is an ordinary edit, deliberately: it lands in the undo stack, it makes
+ * the file dirty, and the change event it provokes schedules a Run like any
+ * keystroke would. What the developer ends the drag on is what the file
+ * says, with nothing left to save or commit.
+ *
+ * The bridge decided the range and the text (ADR-0005); this queues it
+ * behind whatever is already going in, because `applyEdit` is asynchronous
+ * and a drag produces one of these every 60 ms.
+ */
+function applyBufferEdit(edit: BufferEdit): void {
+  editsInFlight += 1;
+  editQueue = editQueue
+    .then(async () => {
+      const document = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === edit.path);
+      if (!document || edit.line - 1 >= document.lineCount) {
+        // The module was closed mid-drag, or the buffer has moved on past
+        // what the bridge was editing. Dropping it is safe: the bridge holds
+        // the value, and the next Run is what reconciles the two.
+        return;
+      }
+      const workspaceEdit = new vscode.WorkspaceEdit();
+      const line = edit.line - 1;
+      workspaceEdit.replace(document.uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
+      await vscode.workspace.applyEdit(workspaceEdit);
+    })
+    .catch((error: Error) => {
+      log.warn(`could not apply a knob edit to ${edit.path}: ${error.message}`);
+    })
+    .finally(() => {
+      editsInFlight -= 1;
+    });
+}
+
+/**
+ * Tells the bridge where the cursor is, so it can offer a Knob for the
+ * variable under it. Whether there *is* one is entirely the bridge's call -
+ * this side does not look at the line, only at whether the file is a Joint
+ * Module at all.
+ *
+ * Never starts a bridge: clicking around in a Python file is not a reason to
+ * spawn a Worker, and until a Run has happened there is no viewport for a
+ * Knob to appear in anyway.
+ */
+function reportCursor(editor: vscode.TextEditor | undefined): void {
+  if (!bridge || !editor || editor.document.languageId !== "python") {
+    return;
+  }
+  const document = editor.document;
+  if (!isJointModule(document.uri, fixtureSuffix(document.uri))) {
+    return;
+  }
+
+  if (cursorTimer) {
+    clearTimeout(cursorTimer);
+  }
+  cursorTimer = setTimeout(() => {
+    cursorTimer = undefined;
+    const active = vscode.window.activeTextEditor;
+    if (!bridge || editsInFlight > 0 || !active || active.document !== document) {
+      return;
+    }
+    void bridge
+      .cursor({
+        modulePath: document.uri.fsPath,
+        moduleSource: document.getText(),
+        line: active.selection.active.line + 1,
+      })
+      .catch((error: Error) => log.debug(`cursor report failed: ${error.message}`));
+  }, CURSOR_DEBOUNCE_MS);
+}
+
 async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePath: string): Promise<void> {
   try {
     const activeBridge = await ensureBridge(moduleUri);
@@ -142,14 +256,7 @@ async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePa
       fuseSeconds,
     });
 
-    const vsDiagnostics = response.diagnostics.map((diagnostic) => {
-      const zeroBasedLine = diagnostic.line !== null ? Math.max(0, diagnostic.line - 1) : 0;
-      const range = new vscode.Range(zeroBasedLine, 0, zeroBasedLine, Number.MAX_SAFE_INTEGER);
-      const vsDiagnostic = new vscode.Diagnostic(range, diagnostic.message, severityFor(diagnostic.severity));
-      vsDiagnostic.source = "joint-editor";
-      return vsDiagnostic;
-    });
-    diagnostics.set(moduleUri, vsDiagnostics);
+    publishDiagnostics(moduleUri, response.diagnostics);
 
     // Only after a Run has come back, never on bridge start: the viewport
     // server is what the bridge brings up, so opening any earlier points
@@ -158,6 +265,11 @@ async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePa
       viewportOpened = true;
       await openViewport(moduleUri);
     }
+    // The bridge only learns about the cursor from this side, and the first
+    // Run is the first moment there is a bridge to tell - so a module opened
+    // with the cursor already sitting on a variable gets its Knob without
+    // the developer having to move it.
+    reportCursor(vscode.window.activeTextEditor);
   } catch (error) {
     log.error(`Run failed: ${(error as Error).message}`);
   }
@@ -274,6 +386,14 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
+    vscode.window.onDidChangeTextEditorSelection((event) => reportCursor(event.textEditor)),
+  );
+
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((editor) => reportCursor(editor)),
+  );
+
+  context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument((document) => {
       if (document.fileName.endsWith(".json")) {
         void runForFixtureSave(document);
@@ -288,6 +408,10 @@ export function deactivate(): void {
     clearTimeout(timer);
   }
   debounceTimers.clear();
+  if (cursorTimer) {
+    clearTimeout(cursorTimer);
+    cursorTimer = undefined;
+  }
   bridge?.dispose();
   bridge = undefined;
 }
