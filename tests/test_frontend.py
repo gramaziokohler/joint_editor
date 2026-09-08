@@ -2,6 +2,7 @@
 `index.html` - plus the assumptions it makes about the installed
 `compas_threejs`, which are the parts an upgrade can break silently.
 """
+from __future__ import annotations
 
 import pytest
 
@@ -26,7 +27,7 @@ def test_injection_is_idempotent():
 def test_document_without_head_is_an_error_rather_than_a_silent_pass_through():
     # Serving an un-injected page looks exactly like a broken overlay, so this
     # is the one place worth refusing rather than degrading.
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no </head>"):
         frontend.inject_overlay("<html><body></body></html>")
 
 

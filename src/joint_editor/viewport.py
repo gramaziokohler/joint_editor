@@ -35,18 +35,30 @@ import math
 import socket
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING
 
 from compas.colors import Color
 from compas.datastructures import Mesh
-from compas.geometry import Frame, Line, Plane, Point, Scale, Vector
-from compas_threejs.materials import LineMaterial, Material, PointMaterial
+from compas.geometry import Frame
+from compas.geometry import Line
+from compas.geometry import Plane
+from compas.geometry import Point
+from compas.geometry import Scale
+from compas.geometry import Vector
+from compas_threejs.materials import LineMaterial
+from compas_threejs.materials import Material
+from compas_threejs.materials import PointMaterial
 from compas_threejs.tag import TextTag
-from compas_threejs.viewer import App, Remote
+from compas_threejs.viewer import App
+from compas_threejs.viewer import Remote
 
-from . import frontend
-from .panel import Panel
-from .result import RunResult
+from joint_editor import frontend
+from joint_editor.panel import Panel
+
+if TYPE_CHECKING:
+    from compas.data import Data
+
+    from joint_editor.result import RunResult
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +124,7 @@ CAMERA_MARGIN = 1.3
 DEBUG_PLANE_SIZE = 240.0
 
 
-def _drawable(geometry):
+def _drawable(geometry: Data) -> Data:
     """The geometry actually sent to the viewer for a Debug Mark.
 
     A `Plane` and a `Frame` are unbounded - they serialize and send happily,
@@ -139,11 +151,13 @@ def _drawable(geometry):
     return Mesh.from_vertices_and_faces([list(c) for c in corners], [[0, 1, 2, 3]])
 
 
-def _mark_material(geometry):
-    """`compas_threejs` materials are per-type; picks the one matching
-    `geometry`'s own type, or `None` for a type (Frame, Plane, ...) this
-    viewer has no dedicated material for - it still renders, just without a
-    colour override."""
+def _mark_material(geometry: Data) -> Material | None:
+    """The `compas_threejs` material matching `geometry`'s own type.
+
+    Materials are per-type, so this is `None` for a type (Frame, Plane, ...)
+    this viewer has no dedicated material for - it still renders, just
+    without a colour override.
+    """
     if isinstance(geometry, Mesh):
         return DEBUG_MARK_MESH_MATERIAL
     if isinstance(geometry, Line):
@@ -153,11 +167,13 @@ def _mark_material(geometry):
     return None
 
 
-def _mark_anchor(geometry) -> Optional[Point]:
-    """A best-effort point to hang a Debug Mark's label off, for whichever
-    COMPAS geometry types have an obvious one. `None` for a type that
-    doesn't (e.g. a bare `Plane` with no natural "here" point) - the mark
-    still draws, just without a `TextTag`."""
+def _mark_anchor(geometry: Data) -> Point | None:
+    """A best-effort point to hang a Debug Mark's label off.
+
+    Only for the COMPAS geometry types with an obvious one; `None` for a type
+    that has none (e.g. a bare `Plane` with no natural "here" point) - the
+    mark still draws, just without a `TextTag`.
+    """
     point = getattr(geometry, "point", None)
     if isinstance(point, Point):
         return point
@@ -182,7 +198,7 @@ def _server_listening(host: str, port: int, timeout: float = 0.3) -> bool:
         return False
 
 
-def _build_custom_frontend() -> Optional[Path]:
+def _build_custom_frontend() -> Path | None:
     """Our build of the viewer frontend, or `None` to serve the stock one.
 
     A failure is logged and swallowed rather than raised: the overlay is a
@@ -198,10 +214,13 @@ def _build_custom_frontend() -> Optional[Path]:
 
 
 class Viewport:
-    """A connection to a `compas_threejs` viewport - either attached to a
-    server already listening on `host`/`port`, or one freshly spawned here."""
+    """A connection to a `compas_threejs` viewport.
 
-    def __init__(self, connection, *, spawned: bool, panel: Optional[Panel] = None):
+    Either attached to a server already listening on `host`/`port`, or one
+    freshly spawned here.
+    """
+
+    def __init__(self, connection: App | Remote, *, spawned: bool, panel: Panel | None = None) -> None:
         self._connection = connection
         self.spawned = spawned
         # The UI this viewport serves alongside its geometry. Always a Panel,
@@ -219,7 +238,7 @@ class Viewport:
         self._debug_mark_geometry: list = []
         self._debug_mark_tags: list[TextTag] = []
 
-    def _scaled(self, geometry):
+    def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
 
         A copy, never in place: the `RunResult` this came from is shared with
@@ -240,8 +259,8 @@ class Viewport:
         port: int = DEFAULT_PORT,
         *,
         custom_frontend: bool = True,
-        panel: Optional[Panel] = None,
-    ) -> "Viewport":
+        panel: Panel | None = None,
+    ) -> Viewport:
         """Attaches to a viewer already listening on `host`/`port`, or spawns one.
 
         `custom_frontend` and `panel` only mean anything on the spawning path.
@@ -333,9 +352,8 @@ class Viewport:
         if not self._framed:
             self._framed = self.frame_camera(result)
 
-    def frame_camera(self, result: RunResult) -> bool:
-        """Points the camera at this Run's beams, from far enough out to see
-        all of them. Returns whether there was any geometry to frame.
+    def frame_camera(self, result: RunResult) -> bool:  # noqa: ARG002 - reads the meshes this Run pushed
+        """Point the camera at this Run's beams, from far enough out to see all of them.
 
         A Fixture is in millimetres and the viewer's default camera is
         positioned for a model a few units across, so without this the first
@@ -368,8 +386,9 @@ class Viewport:
         return True
 
     def _push_ref_sides(self, result: RunResult) -> None:
-        """Draws every beam's reference sides as oriented, indexed frames -
-        present regardless of Run outcome, since a beam's `ref_sides` are
+        """Draw every beam's reference sides as oriented, indexed frames.
+
+        Present regardless of Run outcome, since a beam's `ref_sides` are
         `BeamResult.ref_sides`, always populated (see `joint_editor.run`).
 
         Each axis is a colour-coded `Line` (x/y/z) sitting at the frame's
@@ -412,9 +431,10 @@ class Viewport:
             self._connection.hide_tag(tag)
 
     def _push_debug_marks(self, result: RunResult) -> None:
-        """Draws this Run's `DebugMark`s and hides every mark the previous
-        `push()` drew, so a label absent this Run is absent from the
-        viewport rather than lingering. Beam meshes and ref-side frames are
+        """Draw this Run's `DebugMark`s and hide every mark the previous `push()` drew.
+
+        So a label absent this Run is absent from the viewport rather than
+        lingering. Beam meshes and ref-side frames are
         replaced the same way; what sets Debug Marks apart is that a Run
         with none at all leaves nothing behind, whereas a beam with no
         geometry this Run keeps its last mesh as a ghost. Each mark's own

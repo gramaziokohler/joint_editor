@@ -1,19 +1,25 @@
+from __future__ import annotations
+
 import math
 import socket
 
 import pytest
 from compas.datastructures import Mesh
-from compas.geometry import Frame, Line, Plane, Point
+from compas.geometry import Frame
+from compas.geometry import Line
+from compas.geometry import Plane
+from compas.geometry import Point
 
-from joint_editor.result import BeamResult, DebugMark, RefSideFrame, RunResult
-from joint_editor.viewport import (
-    CAMERA_FOV,
-    VIEWER_SCALE,
-    DEBUG_MARK_POINT_MATERIAL,
-    GHOST_MATERIAL,
-    Viewport,
-    _server_listening,
-)
+from joint_editor.result import BeamResult
+from joint_editor.result import DebugMark
+from joint_editor.result import RefSideFrame
+from joint_editor.result import RunResult
+from joint_editor.viewport import CAMERA_FOV
+from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
+from joint_editor.viewport import GHOST_MATERIAL
+from joint_editor.viewport import VIEWER_SCALE
+from joint_editor.viewport import Viewport
+from joint_editor.viewport import _server_listening
 
 
 class _FakeConnection:

@@ -1,5 +1,6 @@
-"""Determines a Joint's remaining constructor parameters - those not covered
-by Role Bindings - and whether the Fixture can express each one.
+"""A Joint's remaining constructor parameters, and which the Fixture can express.
+
+"Remaining" means not covered by Role Bindings.
 
 Per ADR-0011: a parameter typed as a JSON-native scalar or a COMPAS `Data`
 subclass is editable through the Fixture. Anything else - a raw `Beam`, an
@@ -13,9 +14,12 @@ import inspect
 import sys
 import typing
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 from compas.data import Data
+
+if typing.TYPE_CHECKING:
+    from collections.abc import Iterable
 
 _EDITABLE_SCALARS = (int, float, str, bool)
 
@@ -30,8 +34,21 @@ class ParamSpec:
 
 
 def joint_params(joint_class: type, role_names: Iterable[str]) -> tuple[ParamSpec, ...]:
-    """The joint class's constructor parameters, excluding `self` and the
-    names already covered by Role Bindings."""
+    """The joint class's constructor parameters that a Fixture still has to supply.
+
+    Excludes `self` and the names already covered by Role Bindings.
+
+    Parameters
+    ----------
+    joint_class
+        The `Joint` subclass to introspect.
+    role_names
+        The parameter names already bound to beams.
+
+    Returns
+    -------
+    One `ParamSpec` per remaining parameter, in signature order.
+    """
     role_names = set(role_names)
     signature = inspect.signature(joint_class)
 
@@ -50,7 +67,7 @@ def joint_params(joint_class: type, role_names: Iterable[str]) -> tuple[ParamSpe
 
 
 def _resolve_annotation(joint_class: type, name: str) -> Any:
-    """Walks the MRO for the nearest `__init__` that annotates `name`.
+    """Walk the MRO for the nearest `__init__` that annotates `name`.
 
     A concrete subclass's `__init__` often forwards extra parameters through
     `**kwargs` with no annotation of its own; the annotation that matters is

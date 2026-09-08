@@ -1,6 +1,7 @@
-"""The secondary test seam (issue 06): the same `(source, Fixture) ->
-RunResult` contract as `joint_editor.run.run`, crossing a real OS process
-boundary.
+"""The secondary test seam (issue 06).
+
+The same `(source, Fixture) -> RunResult` contract as `joint_editor.run.run`,
+crossing a real OS process boundary.
 
 ADR-0002's central claim - that Runs are pure enough for killing the process
 running one to always be safe - is untestable in-process. This module makes
@@ -35,11 +36,16 @@ import logging
 import multiprocessing as mp
 import queue
 import time
-from typing import Any, Optional
+from typing import TYPE_CHECKING
+from typing import Any
 
-from . import logs
-from .fixture import Fixture
-from .result import BeamResult, RunResult, WorkerDeath
+from joint_editor import logs
+from joint_editor.result import BeamResult
+from joint_editor.result import RunResult
+from joint_editor.result import WorkerDeath
+
+if TYPE_CHECKING:
+    from joint_editor.fixture import Fixture
 
 logger = logging.getLogger(__name__)
 
@@ -50,15 +56,18 @@ DEFAULT_TIMEOUT = 10.0
 
 
 def _worker_main(request_queue: Any, response_queue: Any) -> None:
-    """Runs only inside the subprocess. The geometry-kernel import happens on
-    the first loop iteration below - deferred rather than at module level -
-    so it is paid once per subprocess lifetime, never in the parent."""
+    """The subprocess's whole life: take Runs off a queue and put results back.
+
+    The geometry-kernel import happens on the first loop iteration below -
+    deferred rather than at module level - so it is paid once per subprocess
+    lifetime, never in the parent.
+    """
     # A `spawn`ed subprocess is a fresh interpreter: it inherits no handler
     # from the parent and has to install its own, or anything it logs -
     # including the traceback behind a Run that never came back - is dropped.
     # Its stderr is the parent's, so the lines land in the same place.
     logs.configure()
-    from . import run as run_module
+    from joint_editor import run as run_module  # noqa: PLC0415 - the deferred kernel import
 
     while True:
         message = request_queue.get()
@@ -67,7 +76,7 @@ def _worker_main(request_queue: Any, response_queue: Any) -> None:
         source, fixture, filename = message
         try:
             result = run_module.run(source, fixture, filename=filename)
-        except Exception as exc:  # forwarded verbatim - same contract as the primary seam
+        except Exception as exc:  # noqa: BLE001 - forwarded verbatim, as the primary seam does
             response_queue.put(("raise", exc))
             continue
         response_queue.put(("result", result))
@@ -81,10 +90,11 @@ def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
 
 
 def _worker_death_result(fixture: Fixture, message: str) -> RunResult:
-    """A Stale result for a Run the Worker never returned. Unlike
-    `run._stale_result`, deliberately skips `ref_sides`: building them means
-    importing `compas_timber` here, in the *parent* process - exactly the
-    cost this module exists to keep out of the caller.
+    """A Stale result for a Run the Worker never returned.
+
+    Unlike `run._stale_result`, deliberately skips `ref_sides`: building them
+    means importing `compas_timber` here, in the *parent* process - exactly
+    the cost this module exists to keep out of the caller.
     """
     roles_by_index = _roles_by_index(fixture)
     beams = tuple(
@@ -95,9 +105,10 @@ def _worker_death_result(fixture: Fixture, message: str) -> RunResult:
 
 
 class Worker:
-    """A warm subprocess exposing the same Run contract as
-    `joint_editor.run.run`, but able to survive that subprocess's death.
-    Usable as a context manager to release the subprocess deterministically:
+    """A warm subprocess exposing the same Run contract, able to survive its own death.
+
+    The contract is `joint_editor.run.run`'s. Usable as a context manager to
+    release the subprocess deterministically:
 
         with Worker() as worker:
             result = worker.run(source, fixture)
@@ -109,11 +120,13 @@ class Worker:
         # forking the parent) is what makes the crash-recovery story here
         # trustworthy rather than just usually-working.
         self._context = mp.get_context("spawn")
-        self._process: Optional[Any] = None
-        self._request_queue: Optional[Any] = None
-        self._response_queue: Optional[Any] = None
+        self._process: Any | None = None
+        self._request_queue: Any | None = None
+        self._response_queue: Any | None = None
 
-    def __enter__(self) -> "Worker":
+    # `Self` would be the annotation PYI034 wants, but it is 3.11+ and this
+    # project still supports 3.10. Nothing subclasses `Worker`.
+    def __enter__(self) -> Worker:  # noqa: PYI034
         return self
 
     def __exit__(self, *_exc_info: object) -> None:
@@ -147,16 +160,34 @@ class Worker:
         fixture: Fixture,
         *,
         filename: str = "<joint_module>",
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
     ) -> RunResult:
-        """Same contract as `joint_editor.run.run`, plus one outcome the
-        primary seam cannot produce: a `WorkerDeath` Stale result when the
-        subprocess is killed for hanging past `timeout` (defaulting to the
-        Worker's own), or dies on its own (a crash). Either way, the *next*
-        call to `.run()` starts a fresh subprocess automatically.
+        """Same contract as `joint_editor.run.run`, plus one outcome it cannot produce.
+
+        That outcome is a `WorkerDeath` Stale result, when the subprocess is
+        killed for hanging past `timeout` (defaulting to the Worker's own) or
+        dies on its own (a crash). Either way, the *next* call to `.run()`
+        starts a fresh subprocess automatically.
+
+        Parameters
+        ----------
+        source
+            The Joint Module's text.
+        fixture
+            The Fixture to run it against.
+        filename
+            The name the module is compiled under, and what tracebacks report.
+        timeout
+            Wall-clock leash for this Run, defaulting to the Worker's own.
+
+        Returns
+        -------
+        The Run's result, or a `WorkerDeath` Stale result if it never came back.
         """
         self._ensure_started()
-        assert self._request_queue is not None and self._response_queue is not None
+        # `_ensure_started` sets both or raises; narrowing for the type checker.
+        assert self._request_queue is not None  # noqa: S101
+        assert self._response_queue is not None  # noqa: S101
         self._request_queue.put((source, fixture, filename))
 
         deadline = time.monotonic() + (self._timeout if timeout is None else timeout)
@@ -171,19 +202,23 @@ class Worker:
                 kind, payload = self._response_queue.get(timeout=min(poll_interval, remaining))
             except queue.Empty:
                 if self._process is None or not self._process.is_alive():
-                    logger.warning("Worker process died unexpectedly (exitcode %s)", getattr(self._process, "exitcode", None))
+                    exitcode = getattr(self._process, "exitcode", None)
+                    logger.warning("Worker process died unexpectedly (exitcode %s)", exitcode)
                     self._kill()
                     return _worker_death_result(fixture, "Worker process died unexpectedly")
                 continue
 
             if kind == "raise":
                 raise payload
-            assert kind == "result"
+            assert kind == "result"  # noqa: S101 - the only other kind `_worker_main` sends
             return payload
 
     def close(self) -> None:
-        """Shuts the subprocess down. Not required between Runs - only for
-        releasing it cleanly, e.g. at the end of a test or a CLI session."""
+        """Shut the subprocess down.
+
+        Not required between Runs - only for releasing it cleanly, e.g. at
+        the end of a test or a CLI session.
+        """
         if self._process is not None and self._process.is_alive() and self._request_queue is not None:
             self._request_queue.put(None)
             self._process.join(timeout=1.0)

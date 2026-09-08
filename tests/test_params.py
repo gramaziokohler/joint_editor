@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from compas_timber.connections import TButtJoint
 
 from joint_editor.params import joint_params

@@ -20,21 +20,21 @@ from __future__ import annotations
 import logging
 import os
 import sys
-from typing import IO, Optional
+from typing import IO
 
 DEFAULT_LEVEL = "INFO"
 
 _configured = False
 
 
-def configure(stream: Optional[IO[str]] = None, level: Optional[str] = None) -> None:
-    """Installs the one stderr handler this process logs through.
+def configure(stream: IO[str] | None = None, level: str | None = None) -> None:
+    """Install the one stderr handler this process logs through.
 
     Idempotent, and safe to call from a Worker subprocess: `spawn` gives that
     subprocess a fresh interpreter with no handler installed, so it calls
     this for itself rather than inheriting anything.
     """
-    global _configured
+    global _configured  # noqa: PLW0603 - one handler per process is the point
     if _configured:
         return
 

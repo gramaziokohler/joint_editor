@@ -1,10 +1,13 @@
+from __future__ import annotations
+
 import json
 
 from compas.geometry import Point
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
 from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
-from tests.conftest import T_FIXTURE_DICT, t_fixture
+from tests.conftest import T_FIXTURE_DICT
+from tests.conftest import t_fixture
 
 
 def test_parses_beams_role_bindings_and_params():

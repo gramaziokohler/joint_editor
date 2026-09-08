@@ -6,12 +6,14 @@ unautomated in v1. These two are the exception: what a Knob drag does to the
 Run queue, and the fact that two threads share one pipe, are both decided
 here and nowhere else.
 """
+from __future__ import annotations
 
 import io
 import json
 import threading
 
-from joint_editor.server import KnobRuns, Wire
+from joint_editor.server import KnobRuns
+from joint_editor.server import Wire
 
 
 def test_a_drag_runs_the_value_it_ended_on_and_not_the_ones_it_passed():

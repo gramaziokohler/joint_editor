@@ -11,14 +11,19 @@ subclasses (ADR-0011, `joint_editor.loader`).
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
+from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any
 
-from compas.data import DataDecoder, DataEncoder
-from compas.geometry import Line, Point
+from compas.data import DataDecoder
+from compas.data import DataEncoder
+from compas.geometry import Line
+from compas.geometry import Point
 
-from .schema import FIXTURE_SCHEMA_FILENAME, publish_fixture_schema
+from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
+from joint_editor.schema import publish_fixture_schema
 
 
 @dataclass(frozen=True)
@@ -30,7 +35,8 @@ class BeamSpec:
     height: float
 
     @classmethod
-    def from_dict(cls, data: dict) -> "BeamSpec":
+    def from_dict(cls, data: dict) -> BeamSpec:
+        """Rebuild a BeamSpec from its `to_dict` form."""
         start, end = data["centerline"]
         return cls(
             centerline=Line(Point(*start), Point(*end)),
@@ -39,6 +45,7 @@ class BeamSpec:
         )
 
     def to_dict(self) -> dict:
+        """Represent this beam as plain JSON-serializable values."""
         return {
             "centerline": [list(self.centerline.start), list(self.centerline.end)],
             "width": self.width,
@@ -59,10 +66,11 @@ class Fixture:
     beams: tuple[BeamSpec, ...]
     role_bindings: dict[str, int]
     params: dict[str, Any] = field(default_factory=dict)
-    joint_class: Optional[str] = None
+    joint_class: str | None = None
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Fixture":
+    def from_dict(cls, data: dict) -> Fixture:
+        """Rebuild a Fixture from its `to_dict` form."""
         return cls(
             beams=tuple(BeamSpec.from_dict(b) for b in data["beams"]),
             role_bindings=dict(data["role_bindings"]),
@@ -71,12 +79,14 @@ class Fixture:
         )
 
     @classmethod
-    def from_json(cls, path: Union[str, Path]) -> "Fixture":
+    def from_json(cls, path: str | Path) -> Fixture:
+        """Read a Fixture from the JSON file at `path`."""
         # DataDecoder reconstructs any COMPAS `Data` values serialized in `params`;
         # plain JSON values pass through unchanged.
         return cls.from_dict(json.loads(Path(path).read_text(), cls=DataDecoder))
 
     def to_dict(self) -> dict:
+        """Represent this Fixture as plain JSON-serializable values, without its `$schema`."""
         data: dict = {
             "beams": [beam.to_dict() for beam in self.beams],
             "role_bindings": dict(self.role_bindings),
@@ -86,9 +96,12 @@ class Fixture:
             data["joint_class"] = self.joint_class
         return data
 
-    def to_json(self, path: Union[str, Path]) -> None:
-        """Writes this Fixture to `path`, alongside a freshly published JSON
-        Schema, and references it via `$schema` for editor completion."""
+    def to_json(self, path: str | Path) -> None:
+        """Write this Fixture to `path`.
+
+        A freshly published JSON Schema goes alongside it, referenced via
+        `$schema` for editor completion.
+        """
         path = Path(path)
         publish_fixture_schema(path.parent)
         data = {"$schema": f"./{FIXTURE_SCHEMA_FILENAME}", **self.to_dict()}
@@ -96,6 +109,6 @@ class Fixture:
         # JSON values pass through unchanged.
         path.write_text(json.dumps(data, cls=DataEncoder, indent=2) + "\n")
 
-    def with_joint_class(self, name: str) -> "Fixture":
+    def with_joint_class(self, name: str) -> Fixture:
         """A copy of this Fixture with its class choice stored, so it survives the session."""
         return replace(self, joint_class=name)

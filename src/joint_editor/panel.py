@@ -42,11 +42,17 @@ from __future__ import annotations
 
 import logging
 import threading
-from abc import ABC, abstractmethod
+from abc import ABC
+from abc import abstractmethod
 from contextlib import nullcontext
-from typing import Any, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import TypeVar
 
 from fastapi import HTTPException
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -78,22 +84,24 @@ class Element(ABC):
         self.label = label
         # Set by `Panel.add`. Until then this element has no version to bump,
         # which is what lets one be configured before it is added.
-        self._panel: Optional["Panel"] = None
+        self._panel: Panel | None = None
 
     @abstractmethod
     def props(self) -> dict:
         """The type-specific half of what the renderer needs."""
 
     def as_dict(self) -> dict:
-        """This element and its current value, as the renderer sees it."""
+        """Represent this element and its current value as the renderer sees it."""
         return {"type": self.TYPE, "id": self.id, "label": self.label, **self.props()}
 
-    def handle(self, value: Any) -> None:
-        """Applies an interaction from the renderer. Output-only elements
-        ignore it, which is why this is not abstract."""
+    def handle(self, value: Any) -> None:  # noqa: B027 - output-only elements ignore interactions
+        """Apply an interaction from the renderer.
+
+        Output-only elements ignore it, which is why this is not abstract.
+        """
 
     def _set(self, **fields: Any) -> None:
-        """Applies changed fields and marks the panel changed.
+        """Apply changed fields and mark the panel changed.
 
         Both under the panel's lock, so a poll arriving mid-update sees the
         old element or the new one and never half of each. A no-op change
@@ -112,9 +120,11 @@ class Element(ABC):
 
 
 class Readout(Element):
-    """Output only: a line of text with a tone, for state the developer should
-    see but cannot set. `tone` is a name, not a colour - what "warn" looks
-    like is the stylesheet's business."""
+    """Output only: a line of text with a tone, for state the developer cannot set.
+
+    `tone` is a name, not a colour - what "warn" looks like is the
+    stylesheet's business.
+    """
 
     TYPE = "readout"
     TONES = ("ok", "warn", "bad", "muted")
@@ -128,47 +138,59 @@ class Readout(Element):
     @classmethod
     def _check_tone(cls, tone: str) -> None:
         if tone not in cls.TONES:
-            raise ValueError(f"unknown tone {tone!r}, expected one of {cls.TONES}")
+            message = f"unknown tone {tone!r}, expected one of {cls.TONES}"
+            raise ValueError(message)
 
-    def set(self, value: str, tone: Optional[str] = None) -> None:
-        """Sets the text, and the tone when one is given. Omitting the tone
-        keeps the current one rather than resetting it, so a caller updating
-        only the number does not have to restate what the number means."""
+    def set(self, value: str, tone: str | None = None) -> None:
+        """Set the text, and the tone when one is given.
+
+        Omitting the tone keeps the current one rather than resetting it, so
+        a caller updating only the number does not have to restate what the
+        number means.
+        """
         if tone is not None:
             self._check_tone(tone)
         self._set(value=str(value), tone=self.tone if tone is None else tone)
 
     def props(self) -> dict:
+        """The text and its tone."""
         return {"value": self.value, "tone": self.tone}
 
 
 class Toggle(Element):
-    """A boolean the developer can flip. `on_change` is called with the new
-    value, and only when the value actually changes - a renderer that
-    re-posts the state it already has should not re-run anything."""
+    """A boolean the developer can flip.
+
+    `on_change` is called with the new value, and only when the value
+    actually changes - a renderer that re-posts the state it already has
+    should not re-run anything.
+    """
 
     TYPE = "toggle"
 
     def __init__(
-        self, id: str, label: str, value: bool = True, on_change: Optional[Callable[[bool], None]] = None
+        self, id: str, label: str, *, value: bool = True, on_change: Callable[[bool], None] | None = None
     ) -> None:
         super().__init__(id, label)
         self.value = value
         self._on_change = on_change
 
-    def set(self, value: bool) -> None:
-        """Sets the value from Python, without calling `on_change` - that
-        handler is what an *interaction* means, and code that just set the
-        value already knows it did."""
+    def set(self, value: bool) -> None:  # noqa: FBT001 - the bool is the value, not a flag
+        """Set the value from Python, without calling `on_change`.
+
+        That handler is what an *interaction* means, and code that just set
+        the value already knows it did.
+        """
         self._set(value=bool(value))
 
     def handle(self, value: Any) -> None:
+        """Flip to `value`, calling `on_change` only if that actually changed it."""
         before = self.value
         self._set(value=bool(value))
         if self.value != before and self._on_change is not None:
             self._on_change(self.value)
 
     def props(self) -> dict:
+        """The current state of the toggle."""
         return {"value": self.value}
 
 
@@ -191,12 +213,13 @@ class Slider(Element):
         min: float,
         max: float,
         step: float = 0.01,
-        value: Optional[float] = None,
-        on_change: Optional[Callable[[float], None]] = None,
+        value: float | None = None,
+        on_change: Callable[[float], None] | None = None,
     ) -> None:
         super().__init__(id, label)
         if not max > min:
-            raise ValueError(f"slider {id!r} needs max > min, got min={min} max={max}")
+            message = f"slider {id!r} needs max > min, got min={min} max={max}"
+            raise ValueError(message)
         self.min = float(min)
         self.max = float(max)
         self.step = float(step)
@@ -207,9 +230,11 @@ class Slider(Element):
         return min(self.max, max(self.min, float(value)))
 
     def set(self, value: float) -> None:
+        """Move the slider from Python, clamped to its range and without calling `on_change`."""
         self._set(value=self._clamped(value))
 
     def handle(self, value: Any) -> None:
+        """Move the slider to `value`, calling `on_change` only if that changed it."""
         before = self.value
         # An out-of-range value is clamped rather than refused, and the clamp
         # changes the version - which is how the renderer finds out its
@@ -219,29 +244,35 @@ class Slider(Element):
             self._on_change(self.value)
 
     def props(self) -> dict:
+        """The slider's range, grid and current position."""
         return {"min": self.min, "max": self.max, "step": self.step, "value": self.value}
 
 
 class Button(Element):
-    """A press, with no state of its own - which is why pressing one never
-    changes `Panel.version`. Anything it wants to say back it says by
-    changing some other element."""
+    """A press, with no state of its own.
+
+    Which is why pressing one never changes `Panel.version`. Anything it
+    wants to say back it says by changing some other element.
+    """
 
     TYPE = "button"
 
-    def __init__(self, id: str, label: str, on_press: Optional[Callable[[], None]] = None) -> None:
+    def __init__(self, id: str, label: str, on_press: Callable[[], None] | None = None) -> None:
         super().__init__(id, label)
         self._on_press = on_press
 
-    def handle(self, value: Any) -> None:
+    def handle(self, value: Any) -> None:  # noqa: ARG002 - a press carries no value
+        """Run the press handler. A button has no value, so `value` is ignored."""
         if self._on_press is not None:
             self._on_press()
 
     def props(self) -> dict:
+        """Nothing: a button has no state to render."""
         return {}
 
 
 E = TypeVar("E", bound=Element)
+
 
 
 class Panel:
@@ -269,17 +300,23 @@ class Panel:
 
     @property
     def version(self) -> int:
+        """A counter that changes whenever any element in this panel does."""
         with self._lock:
             return self._version
 
     def add(self, element: E) -> E:
-        """Adds `element` and returns it, so the caller can keep the typed
-        handle it needs to update later."""
+        """Add `element` and return it.
+
+        Returned so the caller can keep the typed handle it needs to update
+        later.
+        """
         with self._lock:
             if element.id in self._by_id:
-                raise ValueError(f"duplicate element id {element.id!r}")
+                message = f"duplicate element id {element.id!r}"
+                raise ValueError(message)
             if element._panel is not None:
-                raise ValueError(f"element {element.id!r} is already in a panel")
+                message = f"element {element.id!r} is already in a panel"
+                raise ValueError(message)
             element._panel = self
             self._elements.append(element)
             self._by_id[element.id] = element
@@ -287,8 +324,9 @@ class Panel:
         return element
 
     def remove(self, element_id: str) -> None:
-        """Removes an element, so a panel can hold something that comes and
-        goes - a Knob follows the cursor onto a variable and off it again.
+        """Remove an element, so a panel can hold something that comes and goes.
+
+        A Knob follows the cursor onto a variable and off it again.
 
         An unknown id raises rather than passing quietly, for the same
         reason `handle` does: it means this list and whatever is tracking
@@ -308,13 +346,17 @@ class Panel:
             return self._by_id[element_id]
 
     def state(self) -> dict:
+        """The whole panel as the renderer polls it: its version and every element."""
         with self._lock:
             return {"version": self._version, "elements": [e.as_dict() for e in self._elements]}
 
     def handle(self, element_id: str, value: Any) -> None:
-        """Applies an interaction. An unknown id is an error rather than a
-        no-op: it means the renderer and this list have drifted apart, which
-        is worth surfacing rather than swallowing."""
+        """Apply an interaction to the element with `element_id`.
+
+        An unknown id is an error rather than a no-op: it means the renderer
+        and this list have drifted apart, which is worth surfacing rather
+        than swallowing.
+        """
         with self._lock:
             element = self._by_id.get(element_id)
             if element is None:
@@ -322,13 +364,13 @@ class Panel:
             element.handle(value)
 
     def _bump(self) -> None:
-        """Marks the panel changed. Callers hold `_lock`."""
+        """Mark the panel changed. Callers hold `_lock`."""
         self._version += 1
 
     # ---- HTTP ---------------------------------------------------------------------------------
 
-    def install(self, app) -> None:
-        """Hangs this panel's two endpoints off the viewer's own port.
+    def install(self, app: Any) -> None:
+        """Hang this panel's two endpoints off the viewer's own port.
 
         Must be called before `App.start()`, like every other route: the
         frontend is mounted at "/" as the server starts and Starlette matches
@@ -340,10 +382,10 @@ class Panel:
         app.add_route(EVENT_URL, self._event_endpoint, methods=("POST",))
 
     def _state_endpoint(self) -> dict:
-        return self.state()
+        return self.state()  # the whole panel, for the overlay's poll
 
     def _event_endpoint(self, event: dict) -> dict:
-        """Answers with the state the interaction produced.
+        """Answer with the state the interaction produced.
 
         A handler raising is this project's bug, not the browser's, so it is
         logged here with a traceback and only then turned into a 500 - the
@@ -355,10 +397,10 @@ class Panel:
             raise HTTPException(status_code=422, detail="an interaction needs a string element id")
         try:
             self.handle(element_id, event.get("value"))
-        except KeyError:
+        except KeyError as exc:
             logger.warning("interaction for unknown panel element %r", element_id)
-            raise HTTPException(status_code=404, detail=f"no panel element {element_id!r}")
+            raise HTTPException(status_code=404, detail=f"no panel element {element_id!r}") from exc
         except Exception as exc:
             logger.exception("panel handler for %r raised", element_id)
-            raise HTTPException(status_code=500, detail=str(exc))
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
         return self.state()

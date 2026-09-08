@@ -28,6 +28,7 @@ joint-editor = "joint_editor.cli:main"
 dev = [
     "pytest>=8.0",
     "mypy>=1.10",
+    "ruff>=0.14",
 ]
 
 [build-system]
@@ -48,6 +49,141 @@ joint-editor-debug = { workspace = true }
 
 [tool.ruff]
 line-length = 120
+target-version = "py310"
+src = ["src", "tests", "examples", "packages/joint-editor-debug/src"]
+
+[tool.ruff.lint]
+select = [
+    "F",      # pyflakes
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "I",      # isort
+    "N",      # pep8-naming
+    "D",      # pydocstyle
+    "UP",     # pyupgrade - includes UP035, deprecated imports
+    "YTT",    # flake8-2020
+    "ANN",    # flake8-annotations - typing on every signature
+    "ASYNC",  # flake8-async
+    "S",      # flake8-bandit
+    "BLE",    # flake8-blind-except
+    "FBT",    # flake8-boolean-trap
+    "B",      # flake8-bugbear
+    "A",      # flake8-builtins
+    "COM",    # flake8-commas
+    "C4",     # flake8-comprehensions
+    "DTZ",    # flake8-datetimez
+    "T10",    # flake8-debugger
+    "EM",     # flake8-errmsg
+    "EXE",    # flake8-executable
+    "FA",     # flake8-future-annotations
+    "ISC",    # flake8-implicit-str-concat
+    "ICN",    # flake8-import-conventions
+    "LOG",    # flake8-logging
+    "G",      # flake8-logging-format
+    "INP",    # flake8-no-pep420
+    "PIE",    # flake8-pie
+    "T20",    # flake8-print
+    "PYI",    # flake8-pyi
+    "PT",     # flake8-pytest-style
+    "Q",      # flake8-quotes
+    "RSE",    # flake8-raise
+    "RET",    # flake8-return
+    "SLF",    # flake8-self
+    "SLOT",   # flake8-slots
+    "SIM",    # flake8-simplify
+    "TID",    # flake8-tidy-imports
+    "TC",     # flake8-type-checking
+    "INT",    # flake8-gettext
+    "ARG",    # flake8-unused-arguments
+    "PTH",    # flake8-use-pathlib
+    "TD",     # flake8-todos
+    "PGH",    # pygrep-hooks
+    "PL",     # pylint
+    "TRY",    # tryceratops
+    "FLY",    # flynt
+    "PERF",   # perflint
+    "FURB",   # refurb
+    "RUF",    # ruff-specific
+]
+ignore = [
+    # numpydoc is the house style - see the `Drift` entry in CONTEXT.md, which
+    # makes a signature disagreeing with its `Parameters` block a diagnostic.
+    # `convention = "numpy"` below switches off the D rules that style
+    # contradicts; these are the further ones this project does not want.
+    "D105",    # undocumented-magic-method - `__repr__` explains itself
+    "D401",    # imperative mood - too blunt for the descriptive summaries here
+    "ANN401",  # any-type - the Worker boundary really is `Any` (ADR-0003)
+    "COM812",  # missing-trailing-comma - the formatter owns this
+    "ISC001",  # single-line-implicit-concat - the formatter owns this
+    "TD003",   # missing-todo-link - this project has no issue tracker to link
+    "TRY003",  # long message outside the exception class - too costly here
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.isort]
+force-single-line = true
+required-imports = ["from __future__ import annotations"]
+known-first-party = ["joint_editor", "debug"]
+
+[tool.ruff.lint.flake8-builtins]
+# A Panel element's constructor mirrors the HTML input attributes the overlay
+# renders it as, and the JSON keys those become on the wire (docs/panel.md).
+# Renaming them would put a translation layer between the Python that
+# declares an element and the JS that draws it, for no reader's benefit.
+builtins-ignorelist = ["id", "min", "max"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-type-checking]
+strict = true
+
+[tool.ruff.lint.flake8-annotations]
+mypy-init-return = true
+suppress-none-returning = false
+
+[tool.ruff.lint.pylint]
+max-args = 8
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",     # assert is the point
+    "SLF001",   # tests reach into privates deliberately
+    "PLR2004",  # magic values are how a test states an expectation
+    "D",        # a test name is its documentation
+    "ANN",      # test signatures are fixtures, not an API
+    "INP001",   # tests/ is a package but not an importable one
+    "ARG",      # fixture and stub signatures carry unused arguments
+    "FBT",      # `toggle.set(True)` is the value, not a flag
+    "EM",       # a stub raising an inline message is the fixture, not an API
+]
+"examples/**" = [
+    "INP001",   # examples are read, not imported
+    "D",        # a Starter is example code, not library API
+    "T201",     # print is how a Starter talks to its reader
+    # A Starter guards `compas_timber`'s optional element slots before using
+    # them. One assert reads better here than two, and a Joint Module is run
+    # by the Worker, never under `-O`.
+    "S101",     # assert
+    "PT018",    # composite assertion
+    "BLE001",   # any failure to reach the plane is a BeamJoiningError
+]
+"src/joint_editor/panel.py" = [
+    # `Element` and `Panel` are one mechanism split across two classes: an
+    # element bumps its panel's version under the panel's lock, and the panel
+    # claims and releases an element's back-reference. Neither half is
+    # meaningful alone, and the privates are private *to callers*, which is
+    # exactly who this rule protects.
+    "SLF001",   # private-member-access
+]
+"src/joint_editor/cli.py" = [
+    "T201",     # print is the terminal entry point's whole output channel
+]
+"packages/joint-editor-debug/**" = [
+    "A005",     # `debug` deliberately shadows nothing stdlib-critical
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

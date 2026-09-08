@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from joint_editor.fixture import Fixture
 
 # A T configuration: `main_beam` runs along X, `cross_beam` runs along Y and

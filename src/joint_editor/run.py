@@ -26,32 +26,36 @@ order.
 from __future__ import annotations
 
 import traceback
-from typing import Any, Optional, Union
+from typing import TYPE_CHECKING
+from typing import Any
 
-import debug
 from compas.data import Data
 from compas_timber.elements import Beam
 from compas_timber.model import TimberModel
 
-from .fixture import Fixture
-from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
-from .result import (
-    BeamJoiningFailure,
-    BeamResult,
-    DebugMark,
-    DebugMarkFailure,
-    FeatureFailure,
-    LoadFailure,
-    RefSideFrame,
-    RunResult,
-    SyntaxFailure,
-)
+import debug
+from joint_editor.loader import AmbiguousJointClassError
+from joint_editor.loader import NoJointClassFoundError
+from joint_editor.loader import select_joint_class
+from joint_editor.result import BeamJoiningFailure
+from joint_editor.result import BeamResult
+from joint_editor.result import DebugMark
+from joint_editor.result import DebugMarkFailure
+from joint_editor.result import FeatureFailure
+from joint_editor.result import LoadFailure
+from joint_editor.result import RefSideFrame
+from joint_editor.result import RunResult
+from joint_editor.result import SyntaxFailure
+
+if TYPE_CHECKING:
+    from joint_editor.fixture import Fixture
 
 
 class _DebugCollector:
-    """The `debug` package's `Sink` for one Run: appends every `debug.show()`
-    call in the order it happened, so a label emitted twice yields two marks
-    (a sequence), not one.
+    """The `debug` package's `Sink` for one Run.
+
+    Appends every `debug.show()` call in the order it happened, so a label
+    emitted twice yields two marks (a sequence), not one.
 
     A call the viewport could not draw is diverted to `failures` instead of
     `marks`. `debug.show()` deliberately takes `Any` - the package knows
@@ -84,8 +88,11 @@ class _DebugCollector:
 
 
 def _is_drawable(geometry: Any) -> bool:
-    """Whether the viewport can draw `geometry` at all - it identifies every
-    object by `.guid`, so anything without one cannot be sent."""
+    """Whether the viewport can draw `geometry` at all.
+
+    It identifies every object by `.guid`, so anything without one cannot be
+    sent.
+    """
     return isinstance(geometry, Data)
 
 
@@ -96,18 +103,20 @@ def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
     return roles
 
 
-def _role_at(roles_by_index: dict[int, list[str]], index: int) -> Optional[str]:
+def _role_at(roles_by_index: dict[int, list[str]], index: int) -> str | None:
     return ", ".join(sorted(roles_by_index.get(index, []))) or None
 
 
 def _ref_side_frames(beam: Beam) -> tuple[RefSideFrame, ...]:
-    """A beam's six BTLx reference sides, 1-indexed to match the BTLx
-    standard. A function of the beam's blank alone, so it holds regardless of
-    whether the Joint Module that produced `beam` ran successfully."""
+    """A beam's six BTLx reference sides, 1-indexed to match the BTLx standard.
+
+    A function of the beam's blank alone, so it holds regardless of whether
+    the Joint Module that produced `beam` ran successfully.
+    """
     return tuple(RefSideFrame(index=i + 1, frame=side) for i, side in enumerate(beam.ref_sides))
 
 
-def _stale_result(fixture: Fixture, failure: Union[SyntaxFailure, LoadFailure]) -> RunResult:
+def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> RunResult:
     roles_by_index = _roles_by_index(fixture)
     beams = tuple(
         BeamResult(
@@ -128,7 +137,7 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
 
     Class selection follows ADR-0011: the Fixture's stored `joint_class`
     disambiguates a module with several `Joint` subclasses;
-    `NoJointClassFound`/`AmbiguousJointClass` (see `joint_editor.loader`)
+    `NoJointClassFoundError`/`AmbiguousJointClassError` (see `joint_editor.loader`)
     propagate to the caller uncaught, since those are class-selection
     outcomes rather than Run failures.
     """
@@ -136,9 +145,9 @@ def run(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> R
         joint_class = select_joint_class(source, filename, preferred_name=fixture.joint_class)
     except SyntaxError as exc:
         return _stale_result(fixture, SyntaxFailure(message=str(exc), line=exc.lineno))
-    except (NoJointClassFound, AmbiguousJointClass):
+    except (NoJointClassFoundError, AmbiguousJointClassError):
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any failure in the developer's module is a LoadFailure
         return _stale_result(fixture, LoadFailure(message=str(exc), traceback=traceback.format_exc()))
 
     model = TimberModel()

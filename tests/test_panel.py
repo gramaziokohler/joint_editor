@@ -6,13 +6,21 @@ The renderer itself is not tested here (it is a browser, and the PRD's "not
 automated in v1" covers it); what is tested is the contract it is written
 against.
 """
+from __future__ import annotations
 
 import threading
 
 import pytest
+from fastapi import HTTPException
 
 from joint_editor import frontend
-from joint_editor.panel import Button, Element, Panel, Readout, Slider, Toggle
+from joint_editor import panel as panel_module
+from joint_editor.panel import Button
+from joint_editor.panel import Element
+from joint_editor.panel import Panel
+from joint_editor.panel import Readout
+from joint_editor.panel import Slider
+from joint_editor.panel import Toggle
 
 
 def test_an_element_describes_itself_with_its_type_id_and_label():
@@ -45,7 +53,7 @@ def test_a_duplicate_id_is_refused():
     panel = Panel()
     panel.add(Readout("geometry", "Geometry"))
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="duplicate element id"):
         panel.add(Toggle("geometry", "Something else"))
 
 
@@ -53,7 +61,7 @@ def test_an_element_belongs_to_one_panel():
     element = Readout("geometry", "Geometry")
     Panel().add(element)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="already in a panel"):
         Panel().add(element)
 
 
@@ -155,7 +163,7 @@ def test_a_readout_keeps_its_tone_when_only_the_text_is_set():
 def test_an_unknown_tone_is_refused():
     # A tone is a name the stylesheet has a rule for; a typo would render as
     # no tone at all, silently.
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown tone"):
         Readout("geometry", "Geometry").set("anything", "chartreuse")
 
 
@@ -254,7 +262,7 @@ def test_a_slider_starts_at_its_minimum_when_given_no_value():
 
 
 def test_a_slider_needs_a_range():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="needs max > min"):
         Slider("angle", "Angle", min=90.0, max=90.0)
 
 
@@ -350,8 +358,6 @@ def test_the_event_endpoint_answers_with_the_state_the_interaction_produced():
 
 
 def test_an_interaction_for_an_unknown_element_is_a_404_not_a_crash():
-    from fastapi import HTTPException
-
     with pytest.raises(HTTPException) as raised:
         Panel()._event_endpoint({"id": "no-such-element", "value": True})
 
@@ -361,8 +367,6 @@ def test_an_interaction_for_an_unknown_element_is_a_404_not_a_crash():
 def test_a_handler_that_raises_becomes_a_500_rather_than_a_silent_offline():
     # The overlay renders any failed request as "bridge offline", which on
     # its own would say nothing about what actually broke.
-    from fastapi import HTTPException
-
     def boom():
         raise RuntimeError("handler bug")
 
@@ -378,8 +382,6 @@ def test_a_handler_that_raises_becomes_a_500_rather_than_a_silent_offline():
 def test_the_panel_endpoints_are_not_shadowed_by_the_overlay_asset_mount():
     # A StaticFiles mount matches everything beneath its path, so these must
     # not live under it - see `frontend`'s note.
-    from joint_editor import panel as panel_module
-
     assert not panel_module.STATE_URL.startswith(frontend.OVERLAY_URL + "/")
     assert not panel_module.EVENT_URL.startswith(frontend.OVERLAY_URL + "/")
 

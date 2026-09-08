@@ -1,5 +1,6 @@
-"""The Joint Editor's own panel: which elements the viewport shows, and what
-each one says.
+"""The Joint Editor's own panel.
+
+Which elements the viewport shows, and what each one says.
 
 `joint_editor.panel` is the mechanism - element types, state, interactions,
 routes. This is the one panel this project builds out of it, and the place
@@ -20,11 +21,17 @@ must survive being dragged while it does.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING
+from typing import Any
 
-from .knobs import Knob
-from .panel import Panel, Readout
-from .result import RunResult
+from joint_editor.panel import Panel
+from joint_editor.panel import Readout
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from joint_editor.knobs import Knob
+    from joint_editor.result import RunResult
 
 # The elements this panel can hold, named because tests and any future
 # caller should reach them by the same names the renderer echoes back.
@@ -74,16 +81,17 @@ class EditorPanel(Panel):
         # The Knob, when the cursor is on a variable that has one. Unlike
         # every other element here it comes and goes, so what it is *now* has
         # to be remembered to know whether the next one replaces it.
-        self._knob: Optional[Knob] = None
+        self._knob: Knob | None = None
 
     def show_run(self, result: RunResult) -> None:
-        """Reports a Run that reached the viewport."""
+        """Report a Run that reached the viewport."""
         value, tone = _describe(result)
         self._geometry.set(value, tone)
 
-    def show_knob(self, knob: Optional[Knob], on_change: Callable[[Any], None]) -> None:
-        """Offers a control for the variable the cursor is on, or takes the
-        last one away when it moved somewhere without one.
+    def show_knob(self, knob: Knob | None, on_change: Callable[[Any], None]) -> None:
+        """Offer a control for the variable the cursor is on, or take the last one away.
+
+        Taken away when the cursor moved somewhere without one.
 
         Three cases, and the middle one is the whole point: the same variable
         with a new value *updates* the existing element rather than replacing

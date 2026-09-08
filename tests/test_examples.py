@@ -5,6 +5,7 @@ content in the repo that a developer copies rather than reads - so a
 compas_timber change that breaks it should fail the suite here rather than
 in someone's first five minutes with the tool.
 """
+from __future__ import annotations
 
 from pathlib import Path
 

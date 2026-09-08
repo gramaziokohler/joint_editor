@@ -4,12 +4,16 @@ as distinct from the mechanism they run on (`tests/test_panel.py`).
 These are the tests that moved out of `test_viewport.py` when the staleness
 readout stopped being a bespoke endpoint on the Viewport.
 """
+from __future__ import annotations
 
 from compas.datastructures import Mesh
 
 from joint_editor.knobs import find_knob
-from joint_editor.result import BeamResult, RunResult
-from joint_editor.ui import GEOMETRY, KNOB, EditorPanel
+from joint_editor.result import BeamResult
+from joint_editor.result import RunResult
+from joint_editor.ui import GEOMETRY
+from joint_editor.ui import KNOB
+from joint_editor.ui import EditorPanel
 
 
 def _beam(live: bool) -> BeamResult:

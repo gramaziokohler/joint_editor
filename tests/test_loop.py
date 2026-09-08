@@ -1,13 +1,16 @@
-from joint_editor.loop import Diagnostic, FuseState, decide_push, diagnostics_from_result
-from joint_editor.result import (
-    BeamJoiningFailure,
-    BeamResult,
-    FeatureFailure,
-    LoadFailure,
-    RunResult,
-    SyntaxFailure,
-    WorkerDeath,
-)
+from __future__ import annotations
+
+from joint_editor.loop import Diagnostic
+from joint_editor.loop import FuseState
+from joint_editor.loop import decide_push
+from joint_editor.loop import diagnostics_from_result
+from joint_editor.result import BeamJoiningFailure
+from joint_editor.result import BeamResult
+from joint_editor.result import FeatureFailure
+from joint_editor.result import LoadFailure
+from joint_editor.result import RunResult
+from joint_editor.result import SyntaxFailure
+from joint_editor.result import WorkerDeath
 
 
 def _live_result(*, beams=None) -> RunResult:

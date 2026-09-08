@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Union
 
 FIXTURE_SCHEMA_FILENAME = "fixture.schema.json"
 
 FIXTURE_JSON_SCHEMA = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "Joint Editor Fixture",
-    "description": "The non-code input to a Run: beam centrelines and cross-sections, Role Bindings, and joint constructor parameters.",
+    "description": (
+        "The non-code input to a Run: beam centrelines and cross-sections, "
+        "Role Bindings, and joint constructor parameters."
+    ),
     "type": "object",
     "required": ["beams", "role_bindings"],
     "additionalProperties": False,
@@ -68,7 +70,7 @@ FIXTURE_JSON_SCHEMA = {
 }
 
 
-def publish_fixture_schema(directory: Union[str, Path]) -> Path:
+def publish_fixture_schema(directory: str | Path) -> Path:
     """Writes the Fixture JSON Schema into `directory`, returning its path.
 
     Idempotent and cheap enough to call on every Run, so the schema next to a

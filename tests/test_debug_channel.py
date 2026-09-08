@@ -6,6 +6,7 @@ Debug Mark tests); these tests cover the channel in isolation, standing in
 for "imported outside a Worker" since that's exactly the state this test
 process is in before any `listen()` call.
 """
+from __future__ import annotations
 
 import debug
 

@@ -1,20 +1,31 @@
-"""The terminal entry point: one Run, from a Joint Module path and a Fixture
-path, with the result pushed to a browser viewport. No VS Code involved."""
+"""The terminal entry point.
+
+One Run, from a Joint Module path and a Fixture path, with the result pushed
+to a browser viewport. No VS Code involved.
+"""
 
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import TYPE_CHECKING
 
-from .fixture import Fixture
-from .loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
-from .loop import diagnostics_from_result
-from .params import joint_params
-from .result import RunResult
-from .run import run
-from .viewport import DEFAULT_HOST, DEFAULT_PORT, Viewport
+from joint_editor.fixture import Fixture
+from joint_editor.loader import AmbiguousJointClassError
+from joint_editor.loader import NoJointClassFoundError
+from joint_editor.loader import select_joint_class
+from joint_editor.loop import diagnostics_from_result
+from joint_editor.params import joint_params
+from joint_editor.run import run
+from joint_editor.viewport import DEFAULT_HOST
+from joint_editor.viewport import DEFAULT_PORT
+from joint_editor.viewport import Viewport
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from joint_editor.result import RunResult
 
 
 def _prompt_for_joint_class(candidates: Sequence[str]) -> str:
@@ -34,12 +45,12 @@ def _run(args: argparse.Namespace) -> int:
 
     try:
         result = run(source, fixture, filename=str(args.module))
-    except AmbiguousJointClass as exc:
+    except AmbiguousJointClassError as exc:
         chosen = _prompt_for_joint_class(exc.candidates)
         fixture = fixture.with_joint_class(chosen)
         fixture.to_json(args.fixture)  # persists the choice across Runs
         result = run(source, fixture, filename=str(args.module))
-    except NoJointClassFound as exc:
+    except NoJointClassFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -56,9 +67,12 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _report_result(result: RunResult) -> None:
-    """Prints a Run's failures to stderr, via the same `diagnostics_from_result`
-    the extension's bridge (issue 07) uses to build VS Code diagnostics - so
-    the terminal and the editor always agree on what a Run means."""
+    """Print a Run's failures to stderr.
+
+    Goes through the same `diagnostics_from_result` the extension's bridge
+    (issue 07) uses to build VS Code diagnostics - so the terminal and the
+    editor always agree on what a Run means.
+    """
     for diagnostic in diagnostics_from_result(result):
         print(f"{diagnostic.severity}: {diagnostic.message}", file=sys.stderr)
 
@@ -69,7 +83,7 @@ def _params(args: argparse.Namespace) -> int:
 
     try:
         joint_class = select_joint_class(source, str(args.module), preferred_name=fixture.joint_class)
-    except (AmbiguousJointClass, NoJointClassFound) as exc:
+    except (AmbiguousJointClassError, NoJointClassFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
@@ -79,7 +93,18 @@ def _params(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
+    """Parse `argv` and dispatch to a subcommand, returning its exit status.
+
+    Parameters
+    ----------
+    argv
+        Arguments to parse, defaulting to `sys.argv[1:]`.
+
+    Returns
+    -------
+    The process exit status.
+    """
     parser = argparse.ArgumentParser(prog="joint-editor")
     subparsers = parser.add_subparsers(dest="command", required=True)
 

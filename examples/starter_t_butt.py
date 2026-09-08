@@ -28,13 +28,21 @@ rename the class, and keep going.
 # the import - and any `debug.show()` call below - can stay in the file you
 # ship. Your editor may flag it as unresolved unless the interpreter selected
 # is one that has joint_editor installed.
-import debug
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from compas.geometry import Plane
 from compas_timber.connections import Joint
 from compas_timber.connections.solver import JointTopology
 from compas_timber.connections.utilities import beam_ref_side_incidence
 from compas_timber.errors import BeamJoiningError
 from compas_timber.fabrication import JackRafterCut
+
+import debug
+
+if TYPE_CHECKING:
+    from compas_timber.elements import Beam
 
 
 class StarterTButtJoint(Joint):
@@ -48,28 +56,34 @@ class StarterTButtJoint(Joint):
     SUPPORTED_TOPOLOGY = JointTopology.TOPO_T
 
     @property
-    def __data__(self):
-        data = super(StarterTButtJoint, self).__data__
+    def __data__(self) -> dict:
+        data = super().__data__
         data["setback"] = self.setback
         return data
 
     # `setback` is annotated because that is what makes it settable from the
     # Fixture: `joint-editor params` reports an unannotated parameter as not
     # editable and leaves it at its default (ADR-0011).
-    def __init__(self, main_beam=None, cross_beam=None, setback: float = 0.0, **kwargs):
-        super(StarterTButtJoint, self).__init__(elements=(main_beam, cross_beam), **kwargs)
+    def __init__(
+        self,
+        main_beam: Beam | None = None,
+        cross_beam: Beam | None = None,
+        setback: float = 0.0,
+        **kwargs: object,
+    ) -> None:
+        super().__init__(elements=(main_beam, cross_beam), **kwargs)
         self.setback = setback
 
     @property
-    def main_beam(self):
+    def main_beam(self) -> Beam:
         return self.element_a
 
     @property
-    def cross_beam(self):
+    def cross_beam(self) -> Beam:
         return self.element_b
 
     @property
-    def cutting_plane(self):
+    def cutting_plane(self) -> Plane:
         """The cross beam's face pointing at the main beam, offset by `setback`.
 
         `ignore_ends=True` keeps the two end faces out of the running, so the
@@ -81,20 +95,22 @@ class StarterTButtJoint(Joint):
         leave the offcut. `setback` moves the plane along the outward normal,
         away from the cross beam, opening a gap.
         """
-        assert self.main_beam and self.cross_beam
+        assert self.main_beam
+        assert self.cross_beam
         incidence = beam_ref_side_incidence(self.main_beam, self.cross_beam, ignore_ends=True)
         facing_index = min(incidence, key=lambda i: incidence[i])
         debug.show(facing_index, "facing-index")
         face = self.cross_beam.ref_sides[facing_index]
         return Plane(face.point + face.normal * self.setback, -face.normal)
 
-    def add_extensions(self):
-        """Lengthens the main beam's blank so it reaches the cutting plane.
+    def add_extensions(self) -> None:
+        """Lengthen the main beam's blank so it reaches the cutting plane.
 
         Runs before `add_features()`, for every joint in the model. Without
         it the beam would be cut where it already ends, which is a no-op.
         """
-        assert self.main_beam and self.cross_beam
+        assert self.main_beam
+        assert self.cross_beam
         try:
             start, end = self.main_beam.extension_to_plane(self.cutting_plane)
         except Exception as exc:
@@ -103,12 +119,13 @@ class StarterTButtJoint(Joint):
                 joint=self,
                 debug_info=str(exc),
                 debug_geometries=[self.cutting_plane],
-            )
+            ) from exc
         self.main_beam.add_blank_extension(start, end, self.guid)
 
-    def add_features(self):
-        """Applies this joint's single cut to the main beam."""
-        assert self.main_beam and self.cross_beam
+    def add_features(self) -> None:
+        """Apply this joint's single cut to the main beam."""
+        assert self.main_beam
+        assert self.cross_beam
         cut = JackRafterCut.from_plane_and_beam(self.cutting_plane, self.main_beam)
         self.main_beam.add_features(cut)
         self.features.append(cut)

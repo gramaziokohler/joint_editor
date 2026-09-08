@@ -1,24 +1,28 @@
+from __future__ import annotations
+
 import dataclasses
 
 import pytest
 from compas.datastructures import Mesh
-from compas.geometry import Frame, Point
+from compas.geometry import Frame
+from compas.geometry import Point
 from compas_brep import Brep
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
-from joint_editor.loader import AmbiguousJointClass
-from joint_editor.result import BeamJoiningFailure, FeatureFailure, LoadFailure, SyntaxFailure
+from joint_editor.loader import AmbiguousJointClassError
+from joint_editor.result import BeamJoiningFailure
+from joint_editor.result import FeatureFailure
+from joint_editor.result import LoadFailure
+from joint_editor.result import SyntaxFailure
 from joint_editor.run import run
-from tests.conftest import (
-    AMBIGUOUS_BUTT_JOINT_SOURCE,
-    DEBUG_MARK_SOURCE,
-    FEATURE_FAILURE_SOURCE,
-    RAISE_AT_CLASS_DEFINITION_SOURCE,
-    SYNTAX_ERROR_SOURCE,
-    T_BUTT_JOINT_SOURCE,
-    non_intersecting_fixture,
-    t_fixture,
-)
+from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE
+from tests.conftest import DEBUG_MARK_SOURCE
+from tests.conftest import FEATURE_FAILURE_SOURCE
+from tests.conftest import RAISE_AT_CLASS_DEFINITION_SOURCE
+from tests.conftest import SYNTAX_ERROR_SOURCE
+from tests.conftest import T_BUTT_JOINT_SOURCE
+from tests.conftest import non_intersecting_fixture
+from tests.conftest import t_fixture
 
 
 def _mesh_signature(mesh: Mesh):
@@ -133,7 +137,7 @@ def test_a_compas_data_param_round_trips_through_the_fixture_and_affects_geometr
 
 
 def test_a_module_with_several_candidates_and_no_stored_choice_raises_ambiguous():
-    with pytest.raises(AmbiguousJointClass):
+    with pytest.raises(AmbiguousJointClassError):
         run(AMBIGUOUS_BUTT_JOINT_SOURCE, t_fixture())
 
 
@@ -212,7 +216,8 @@ def test_liveness_is_decided_per_beam_not_per_run():
     main = next(b for b in result.beams if b.role == "main_beam")
     cross = next(b for b in result.beams if b.role == "cross_beam")
 
-    assert main.live is True and cross.live is True
+    assert main.live is True
+    assert cross.live is True
     assert len(main.errors) == 1
     assert len(cross.errors) == 0
 

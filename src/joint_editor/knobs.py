@@ -1,5 +1,7 @@
-"""Knobs: which variable in the Joint Module the Panel offers a control for,
-and how a value dragged in the browser gets back into the source text.
+"""Which variable the Panel offers a control for, and how a drag reaches the source.
+
+The variable is one in the Joint Module; the drag happens in the browser and
+ends as replacement text in the buffer.
 
 The registry is `CONTROLS`, and it is keyed by the Python *type* of the
 value a variable holds: a number gets a `Slider`. That is the whole idea -
@@ -38,11 +40,19 @@ import logging
 import math
 import re
 import tokenize
-from abc import ABC, abstractmethod
-from dataclasses import dataclass, replace
-from typing import Any, Callable, Optional
+from abc import ABC
+from abc import abstractmethod
+from dataclasses import dataclass
+from dataclasses import replace
+from typing import TYPE_CHECKING
+from typing import Any
 
-from .panel import Element, Slider
+from joint_editor.panel import Slider
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from joint_editor.panel import Element
 
 logger = logging.getLogger(__name__)
 
@@ -99,8 +109,8 @@ class Control(ABC):
 
     @classmethod
     @abstractmethod
-    def claim(cls, value: Any, comment: Optional[str]) -> Optional["Control"]:
-        """This kind's control for `value`, or None if it isn't its kind.
+    def claim(cls, value: Any, comment: str | None) -> Control | None:
+        """Build this kind's control for `value`, or None if it isn't its kind.
 
         `comment` is the trailing comment on the variable's line, `#` and
         all, for a kind whose shape the source can declare.
@@ -150,7 +160,8 @@ class NumberControl(Control):
     declared: bool
 
     @classmethod
-    def claim(cls, value: Any, comment: Optional[str]) -> Optional["NumberControl"]:
+    def claim(cls, value: Any, comment: str | None) -> NumberControl | None:
+        """Build a slider's range for `value`, or None if it is not a number."""
         # `bool` is an `int` in Python and is emphatically not a number to
         # drag; it wants a `Toggle`, which is a kind this registry doesn't
         # have yet. Claiming it here would give it a slider from 0 to 2.
@@ -161,11 +172,11 @@ class NumberControl(Control):
         stated = _declared_range(comment)
         if stated is None:
             low, high = _derived_range(float(value))
-            return cls(low, high, _step_for(high - low, integral), integral, declared=False)
+            return cls(low, high, _step_for(high - low, integral=integral), integral, declared=False)
 
         low, high, step = stated
         if step is None:
-            step = _step_for(high - low, integral)
+            step = _step_for(high - low, integral=integral)
         else:
             # A fractional step on an int variable is the one way to ask for
             # a value that stops being an int.
@@ -173,19 +184,23 @@ class NumberControl(Control):
         return cls(low, high, step, integral, declared=True)
 
     def element(self, id: str, label: str, value: Any, on_change: Callable[[Any], None]) -> Element:
+        """Build the `Slider` that drives this number."""
         return Slider(
             id, label, min=self.minimum, max=self.maximum, step=self.step, value=value, on_change=on_change
         )
 
     def update(self, element: Element, value: Any) -> None:
+        """Move the slider this control built to `value`."""
         if not isinstance(element, Slider):
-            raise TypeError(f"a NumberControl drives a Slider, not a {type(element).__name__}")
+            message = f"a NumberControl drives a Slider, not a {type(element).__name__}"
+            raise TypeError(message)
         element.set(float(value))
 
     def literal(self, value: Any) -> str:
+        """Render `value`, clamped to the slider's range, as source text."""
         value = min(self.maximum, max(self.minimum, float(value)))
         if self.integral:
-            return str(int(round(value)))
+            return str(round(value))
         # As many decimals as the step can distinguish, and never zero of
         # them: `angle = 35.0` written back as `35` would silently change
         # the variable's type on the way past.
@@ -193,6 +208,7 @@ class NumberControl(Control):
         return f"{value:.{decimals}f}"
 
     def fits(self, value: Any) -> bool:
+        """Whether `value` is a number this slider's range already covers."""
         return isinstance(value, (int, float)) and self.minimum <= float(value) <= self.maximum
 
 
@@ -203,9 +219,11 @@ CONTROLS: tuple[type[Control], ...] = (NumberControl,)
 
 @dataclass(frozen=True)
 class Edit:
-    """One replacement in the Joint Module's buffer: the literal a Knob
-    just rewrote. `line` is 1-based like a `Diagnostic`'s; `start` and `end`
-    are character offsets into that line."""
+    """One replacement in the Joint Module's buffer: the literal a Knob just rewrote.
+
+    `line` is 1-based like a `Diagnostic`'s; `start` and `end` are character
+    offsets into that line.
+    """
 
     line: int
     start: int
@@ -213,13 +231,15 @@ class Edit:
     text: str
 
     def as_dict(self) -> dict:
+        """Represent this edit as the plain values the extension's bridge sends."""
         return {"line": self.line, "start": self.start, "end": self.end, "text": self.text}
 
 
 @dataclass(frozen=True)
 class Knob:
-    """A variable the Panel is currently offering a control for: where its
-    literal is in the source, what it holds, and what drives it.
+    """A variable the Panel is currently offering a control for.
+
+    Where its literal is in the source, what it holds, and what drives it.
 
     `name` is the variable; `label` is what the panel says, which is the same
     thing except for an augmented assignment, where the number is an
@@ -239,19 +259,23 @@ class Knob:
 
     @property
     def shape(self) -> tuple:
-        """What has to stay the same for this to be the same control on
-        screen. Deliberately excludes `value`, which changes on every tick
-        of a drag, and the span, which moves whenever the literal's text
-        gets shorter or longer."""
+        """What has to stay the same for this to be the same control on screen.
+
+        Deliberately excludes `value`, which changes on every tick of a drag,
+        and the span, which moves whenever the literal's text gets shorter or
+        longer.
+        """
         return (self.name, self.label, self.line, self.control)
 
     def element(self, id: str, on_change: Callable[[Any], None]) -> Element:
-        """The panel element for this Knob, labelled as the source writes it
-        - the developer is looking at the line it came from."""
+        """The panel element for this Knob, labelled as the source writes it.
+
+        The developer is looking at the line it came from.
+        """
         return self.control.element(id, self.label, self.value, on_change)
 
 
-def find_knob(source: str, line: int, previous: Optional[Knob] = None) -> Optional[Knob]:
+def find_knob(source: str, line: int, previous: Knob | None = None) -> Knob | None:
     """The Knob for the assignment the cursor is in, if it has one.
 
     `line` is 1-based, as VS Code's cursor is not; the bridge converts.
@@ -306,8 +330,7 @@ def find_knob(source: str, line: int, previous: Optional[Knob] = None) -> Option
 
 
 def turn(source: str, knob: Knob, value: Any) -> tuple[str, Edit]:
-    """`source` with the Knob's literal replaced by `value`, and the Edit
-    that says where.
+    """Rewrite the Knob's literal to `value`, returning the new source and the Edit.
 
     The Edit is what reaches VS Code; the new source is what gets Run. Both
     from one place, so the buffer and the geometry can never be showing two
@@ -315,10 +338,12 @@ def turn(source: str, knob: Knob, value: Any) -> tuple[str, Edit]:
     """
     lines = _lines(source)
     if not 0 < knob.line <= len(lines):
-        raise ValueError(f"knob {knob.name!r} points at line {knob.line}, which this source does not have")
+        message = f"knob {knob.name!r} points at line {knob.line}, which this source does not have"
+        raise ValueError(message)
     text = lines[knob.line - 1]
     if not knob.start <= knob.end <= len(text):
-        raise ValueError(f"knob {knob.name!r} spans {knob.start}:{knob.end}, outside its own line")
+        message = f"knob {knob.name!r} spans {knob.start}:{knob.end}, outside its own line"
+        raise ValueError(message)
 
     literal = knob.control.literal(value)
     lines[knob.line - 1] = text[: knob.start] + literal + text[knob.end :]
@@ -328,8 +353,9 @@ def turn(source: str, knob: Knob, value: Any) -> tuple[str, Edit]:
 # ---- finding the assignment ---------------------------------------------------------------------
 
 
-def _target_name(target: ast.expr) -> Optional[str]:
-    """The name an assignment writes to, as it is written in the source:
+def _target_name(target: ast.expr) -> str | None:
+    """The name an assignment writes to, as it is written in the source.
+
     `depth`, `self.depth`, `self.cut.depth`. None for anything that is not a
     plain dotted name.
 
@@ -352,8 +378,7 @@ def _target_name(target: ast.expr) -> Optional[str]:
 
 
 def _assignments_at(tree: ast.AST, line: int) -> list[tuple[str, str, ast.expr]]:
-    """Every assignment containing `line`, as (name, label, value), tightest
-    first.
+    """Every assignment containing `line`, as (name, label, value), tightest first.
 
     Any nesting level, and any dotted target: a local in `add_features` and
     an attribute set in `__init__` are both as draggable as a module
@@ -390,7 +415,7 @@ def _assignments_at(tree: ast.AST, line: int) -> list[tuple[str, str, ast.expr]]
     return [(name, label, value) for _, _, name, label, value in sorted(found, key=lambda f: f[:2])]
 
 
-def _claim(value: Any, comment: Optional[str]) -> Optional[Control]:
+def _claim(value: Any, comment: str | None) -> Control | None:
     for control in CONTROLS:
         claimed = control.claim(value, comment)
         if claimed is not None:
@@ -398,9 +423,11 @@ def _claim(value: Any, comment: Optional[str]) -> Optional[Control]:
     return None
 
 
-def _hold(knob: Knob, previous: Optional[Knob]) -> Knob:
-    """Reuses `previous`'s shape when this is the same variable and that
-    shape was derived rather than declared - see `find_knob`."""
+def _hold(knob: Knob, previous: Knob | None) -> Knob:
+    """Reuse `previous`'s shape when this is the same variable.
+
+    Only when that shape was derived rather than declared - see `find_knob`.
+    """
     if previous is None or previous.control.declared or knob.control.declared:
         return knob
     if (knob.name, knob.line) != (previous.name, previous.line):
@@ -418,20 +445,23 @@ def _hold(knob: Knob, previous: Optional[Knob]) -> Knob:
 
 
 def _derived_range(value: float) -> tuple[float, float]:
+    """A range reaching `DERIVED_REACH` either side of `value`, for an undeclared number."""
     reach = abs(value) * DERIVED_REACH if value else ZERO_REACH
     return value - reach, value + reach
 
 
-def _step_for(span: float, integral: bool) -> float:
-    """A step that divides `span` into roughly `STEPS`, rounded down to a
-    power of ten so the numbers a drag produces are ones a developer would
-    have typed. Never below 1 for a variable that has to stay an int."""
+def _step_for(span: float, *, integral: bool) -> float:
+    """A step dividing `span` into roughly `STEPS`, rounded down to a power of ten.
+
+    So the numbers a drag produces are ones a developer would have typed.
+    Never below 1 for a variable that has to stay an int.
+    """
     raw = span / STEPS if span > 0 else 0.0
     step = 10.0 ** math.floor(math.log10(raw)) if raw > 0 else 1.0
     return float(max(1, round(step))) if integral else step
 
 
-def _declared_range(comment: Optional[str]) -> Optional[tuple[float, float, Optional[float]]]:
+def _declared_range(comment: str | None) -> tuple[float, float, float | None] | None:
     """The range a trailing comment declares, or None if it declares none.
 
     A comment that looks like a range but cannot be one - `# 40..0` - is
@@ -460,26 +490,31 @@ def _declared_range(comment: Optional[str]) -> Optional[tuple[float, float, Opti
 
 
 def _lines(source: str) -> list[str]:
-    """Split the way Python splits source, which is on "\\n" and nothing
-    else. `str.splitlines` also breaks on form feed and a handful of unicode
+    r"""Split the way Python splits source, which is on "\n" and nothing else.
+
+    `str.splitlines` also breaks on form feed and a handful of unicode
     separators, none of which end a line as far as `ast`'s line numbers are
-    concerned - and a disagreement about that is an edit landing on the
-    wrong line. A "\\r" stays where it is, at the end of its line."""
+    concerned - and a disagreement about that is an edit landing on the wrong
+    line. A "\r" stays where it is, at the end of its line.
+    """
     return source.split("\n")
 
 
 def _char_offset(line: str, byte_offset: int) -> int:
-    """`ast`'s column offsets are UTF-8 byte offsets into the line; VS Code
-    and `str` slicing both count characters. Equal until a line contains
+    """Convert one of `ast`'s UTF-8 byte column offsets into a character offset.
+
+    `ast` counts UTF-8 bytes into the line; VS Code and `str` slicing both
+    count characters. The two are equal until a line contains
     something non-ASCII before the value - a comment in German, a string
     with an arrow in it - at which point every edit on that line lands a few
-    columns off."""
+    columns off.
+    """
     if byte_offset <= 0:
         return 0
     return len(line.encode("utf-8")[:byte_offset].decode("utf-8", errors="ignore"))
 
 
-def _comment_on(source: str, line: int) -> Optional[str]:
+def _comment_on(source: str, line: int) -> str | None:
     """The trailing comment on `line`, `#` included.
 
     Tokenized rather than found with a regex, so a `#` inside a string on

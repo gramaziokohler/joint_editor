@@ -1,6 +1,10 @@
+from __future__ import annotations
+
 import pytest
 
-from joint_editor.loader import AmbiguousJointClass, NoJointClassFound, select_joint_class
+from joint_editor.loader import AmbiguousJointClassError
+from joint_editor.loader import NoJointClassFoundError
+from joint_editor.loader import select_joint_class
 
 _AMBIGUOUS_SOURCE = """
 from compas_timber.connections import Joint
@@ -57,12 +61,12 @@ class MyJoint(TButtJoint):
 
 
 def test_a_module_with_no_joint_subclass_raises_no_joint_class_found():
-    with pytest.raises(NoJointClassFound):
+    with pytest.raises(NoJointClassFoundError):
         select_joint_class("x = 1\n", filename="empty.py")
 
 
 def test_a_module_with_several_joint_subclasses_and_no_stored_choice_raises_ambiguous():
-    with pytest.raises(AmbiguousJointClass) as excinfo:
+    with pytest.raises(AmbiguousJointClassError) as excinfo:
         select_joint_class(_AMBIGUOUS_SOURCE, filename="ambiguous.py")
 
     assert excinfo.value.candidates == ("First", "Second")
@@ -75,7 +79,7 @@ def test_a_stored_choice_selects_among_several_candidates():
 
 
 def test_an_unrecognised_stored_choice_still_raises_ambiguous():
-    with pytest.raises(AmbiguousJointClass):
+    with pytest.raises(AmbiguousJointClassError):
         select_joint_class(_AMBIGUOUS_SOURCE, filename="ambiguous.py", preferred_name="Third")
 
 

@@ -10,12 +10,14 @@ errors attached to them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Optional, Union
+from dataclasses import dataclass
+from dataclasses import field
+from typing import TYPE_CHECKING
 
-from compas.data import Data
-from compas.datastructures import Mesh
-from compas.geometry import Frame
+if TYPE_CHECKING:
+    from compas.data import Data
+    from compas.datastructures import Mesh
+    from compas.geometry import Frame
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,7 @@ class SyntaxFailure:
     """The Joint Module's source did not parse."""
 
     message: str
-    line: Optional[int]
+    line: int | None
 
 
 @dataclass(frozen=True)
@@ -36,9 +38,10 @@ class LoadFailure:
 
 @dataclass(frozen=True)
 class WorkerDeath:
-    """The Worker process (issue 06) died before returning a result - killed
-    for exceeding its wall-clock leash, or crashed on its own (a segfault).
-    Nothing about the Joint Module's source is necessarily at fault, but the
+    """The Worker process (issue 06) died before returning a result.
+
+    Killed for exceeding its wall-clock leash, or crashed on its own (a
+    segfault). Nothing about the Joint Module's source is necessarily at fault, but the
     outcome looks the same as the other no-geometry failures: no geometry at
     all, every beam Stale.
     """
@@ -62,8 +65,9 @@ class FeatureFailure:
 
 @dataclass(frozen=True)
 class DebugMarkFailure:
-    """A `debug.show()` call the viewport cannot draw - a string, a number,
-    anything that is not COMPAS geometry.
+    """A `debug.show()` call the viewport cannot draw.
+
+    A string, a number, anything that is not COMPAS geometry.
 
     Caught here rather than at draw time because the viewport's
     `add_geometry` reads `geometry.guid` and raises on anything without one,
@@ -75,13 +79,15 @@ class DebugMarkFailure:
     message: str
 
 
-BeamError = Union[BeamJoiningFailure, FeatureFailure]
+BeamError = BeamJoiningFailure | FeatureFailure
 
 
 @dataclass(frozen=True)
 class RefSideFrame:
-    """One BTLx reference side: its 1-based index and the frame positioned on
-    the face it indexes, oriented along that side's own axes (BTLx 2.2.0).
+    """One BTLx reference side.
+
+    Its 1-based index and the frame positioned on the face it indexes,
+    oriented along that side's own axes (BTLx 2.2.0).
 
     A beam's reference sides are a function of its blank alone - centerline,
     width, height - not of whether its joint computed anything, so this is
@@ -94,8 +100,9 @@ class RefSideFrame:
 
 @dataclass(frozen=True)
 class DebugMark:
-    """One `debug.show()` call made from inside `add_features()` (ADR-0003,
-    issue 05): a Drawable plus the label it was shown under.
+    """One `debug.show()` call made from inside `add_features()`.
+
+    A Drawable plus the label it was shown under (ADR-0003, issue 05).
 
     Marks are identified by label but never deduplicated by it: a label
     emitted twice in one Run - the per-beam loop case - yields two marks
@@ -109,11 +116,14 @@ class DebugMark:
 
 @dataclass(frozen=True)
 class BeamResult:
-    """One beam's outcome: its geometry when there is any, whether it is Live
-    or Stale, and the errors attached to it."""
+    """One beam's outcome.
 
-    mesh: Optional[Mesh]
-    role: Optional[str]
+    Its geometry when there is any, whether it is Live or Stale, and the
+    errors attached to it.
+    """
+
+    mesh: Mesh | None
+    role: str | None
     live: bool
     errors: tuple[BeamError, ...] = field(default_factory=tuple)
     ref_sides: tuple[RefSideFrame, ...] = field(default_factory=tuple)
@@ -130,6 +140,6 @@ class RunResult:
     """
 
     beams: tuple[BeamResult, ...]
-    load_failure: Optional[Union[SyntaxFailure, LoadFailure, WorkerDeath]] = None
+    load_failure: SyntaxFailure | LoadFailure | WorkerDeath | None = None
     debug_marks: tuple[DebugMark, ...] = field(default_factory=tuple)
     debug_mark_failures: tuple[DebugMarkFailure, ...] = field(default_factory=tuple)

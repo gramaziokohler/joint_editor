@@ -1,19 +1,22 @@
+from __future__ import annotations
+
 import time
+from typing import TYPE_CHECKING
 
 import pytest
-from compas.datastructures import Mesh
 
-from joint_editor.loader import AmbiguousJointClass
+from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.result import WorkerDeath
 from joint_editor.run import run
 from joint_editor.worker import Worker
-from tests.conftest import (
-    AMBIGUOUS_BUTT_JOINT_SOURCE,
-    CRASH_SOURCE,
-    HANG_SOURCE,
-    T_BUTT_JOINT_SOURCE,
-    t_fixture,
-)
+from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE
+from tests.conftest import CRASH_SOURCE
+from tests.conftest import HANG_SOURCE
+from tests.conftest import T_BUTT_JOINT_SOURCE
+from tests.conftest import t_fixture
+
+if TYPE_CHECKING:
+    from compas.datastructures import Mesh
 
 
 def _mesh_signature(mesh: Mesh):
@@ -33,9 +36,8 @@ def test_the_worker_produces_the_same_result_as_the_primary_seam():
 
 
 def test_the_worker_propagates_class_selection_outcomes_like_the_primary_seam():
-    with Worker() as worker:
-        with pytest.raises(AmbiguousJointClass) as excinfo:
-            worker.run(AMBIGUOUS_BUTT_JOINT_SOURCE, t_fixture())
+    with Worker() as worker, pytest.raises(AmbiguousJointClassError) as excinfo:
+        worker.run(AMBIGUOUS_BUTT_JOINT_SOURCE, t_fixture())
 
     assert set(excinfo.value.candidates) == {"First", "Second"}
 

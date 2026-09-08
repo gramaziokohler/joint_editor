@@ -83,12 +83,13 @@ def inject_overlay(html: str) -> str:
     if _MARKER in html:
         return html
     if "</head>" not in html:
-        raise ValueError("compas_threejs index.html has no </head> to inject into")
+        message = "compas_threejs index.html has no </head> to inject into"
+        raise ValueError(message)
     return html.replace("</head>", _HEAD_INJECTION, 1)
 
 
 def build_frontend(target: Path) -> Path:
-    """Builds our served frontend at `target`, and returns it.
+    """Build our served frontend at `target`, and return it.
 
     Rebuilt from scratch each call rather than patched in place: the source is
     an installed package that can change under us at any time, and a stale
@@ -98,7 +99,8 @@ def build_frontend(target: Path) -> Path:
     stock = stock_frontend_dir()
     index = stock / "index.html"
     if not index.is_file():
-        raise FileNotFoundError(f"no frontend bundled in the installed compas_threejs at {stock}")
+        message = f"no frontend bundled in the installed compas_threejs at {stock}"
+        raise FileNotFoundError(message)
 
     if target.exists():
         shutil.rmtree(target)

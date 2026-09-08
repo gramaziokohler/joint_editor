@@ -24,20 +24,27 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Iterator, Optional, Protocol
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class Sink(Protocol):
     """Whatever a Worker (or a test) supplies to `listen()` to receive marks."""
 
-    def record(self, geometry: Any, label: str) -> None: ...
+    def record(self, geometry: Any, label: str) -> None:
+        """Take one `debug.show()` call: its Drawable and the label it came under."""
+        ...
 
 
-_sink: ContextVar[Optional[Sink]] = ContextVar("_debug_sink", default=None)
+_sink: ContextVar[Sink | None] = ContextVar("_debug_sink", default=None)
 
 
 def show(geometry: Any, label: str) -> None:
-    """Draws `geometry` in the viewport under `label`.
+    """Draw `geometry` in the viewport under `label`.
 
     A no-op whenever no `Sink` is active for the current Run - in
     particular, whenever this module is imported outside a Worker at all.

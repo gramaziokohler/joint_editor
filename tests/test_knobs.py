@@ -5,10 +5,15 @@ The primary seam for the whole feature: everything decided here is decided
 without a browser, a Worker or VS Code, which is what makes the rules
 themselves - not the plumbing around them - the thing under test.
 """
+from __future__ import annotations
 
 import pytest
 
-from joint_editor.knobs import CONTROLS, Knob, NumberControl, find_knob, turn
+from joint_editor.knobs import CONTROLS
+from joint_editor.knobs import Knob
+from joint_editor.knobs import NumberControl
+from joint_editor.knobs import find_knob
+from joint_editor.knobs import turn
 from joint_editor.panel import Readout
 
 
@@ -42,13 +47,15 @@ def test_a_local_inside_a_function_is_as_bindable_as_a_module_constant():
 
     knob = find_knob(source, 2)
 
-    assert knob is not None and knob.name == "depth"
+    assert knob is not None
+    assert knob.name == "depth"
 
 
 def test_an_annotated_assignment_is_a_knob():
     knob = find_knob("depth: float = 12.0\n", 1)
 
-    assert knob is not None and knob.value == 12.0
+    assert knob is not None
+    assert knob.value == 12.0
 
 
 def test_a_number_a_joint_keeps_on_itself_is_a_knob():
@@ -68,13 +75,15 @@ def test_an_attribute_of_an_attribute_is_a_knob():
 
     knob = find_knob(source, 1)
 
-    assert knob is not None and knob.name == "self.cut.depth"
+    assert knob is not None
+    assert knob.name == "self.cut.depth"
 
 
 def test_an_annotated_attribute_is_a_knob():
     knob = find_knob("self.taper: float = 4.0\n", 1)
 
-    assert knob is not None and knob.name == "self.taper"
+    assert knob is not None
+    assert knob.name == "self.taper"
 
 
 def test_turning_a_knob_on_an_attribute_rewrites_it_in_place():
@@ -135,14 +144,16 @@ def test_a_wrapped_value_is_found_on_the_line_its_literal_is_on():
     # The cursor is on the assignment; the edit belongs where the number is.
     knob = find_knob("depth = (\n    12.0\n)\n", 1)
 
-    assert knob is not None and knob.line == 2
+    assert knob is not None
+    assert knob.line == 2
     assert turn("depth = (\n    12.0\n)\n", knob, 6.0)[0] == "depth = (\n    6.0\n)\n"
 
 
 def test_the_assignment_with_a_control_wins_when_a_line_holds_two():
     knob = find_knob('label = "cross"; depth = 12.0\n', 1)
 
-    assert knob is not None and knob.name == "depth"
+    assert knob is not None
+    assert knob.name == "depth"
 
 
 # ---- which types get a control ------------------------------------------------------------------
@@ -322,7 +333,7 @@ def test_turning_a_knob_that_no_longer_fits_its_source_is_an_error():
         control=_control("depth = 12.0\n", 1),
     )
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="points at line"):
         turn("depth = 12.0\n", stale, 6.0)
 
 

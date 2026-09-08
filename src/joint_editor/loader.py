@@ -1,32 +1,34 @@
-"""Loads a Joint Module from source text into a fresh namespace and selects
-the `Joint` subclass a Fixture runs.
+"""Load a Joint Module from source text and select the `Joint` subclass a Fixture runs.
+
+The module is executed in a fresh namespace.
 
 Per ADR-0011, a Fixture binds to a class, not a module: candidates are
 classes that subclass `Joint` and are *defined in this module* - an imported
 base class is not a candidate, which matters because real modules import
 their bases. Exactly one candidate is selected silently. Several require the
 Fixture's stored `joint_class` choice to disambiguate; without one, callers
-get `AmbiguousJointClass` and can offer a picker. None raises
-`NoJointClassFound`.
+get `AmbiguousJointClassError` and can offer a picker. None raises
+`NoJointClassFoundError`.
 """
 
 from __future__ import annotations
 
 import types
-from typing import Optional
 
 from compas_timber.connections import Joint
 
 
-class NoJointClassFound(ValueError):
+class NoJointClassFoundError(ValueError):
     """Raised when a module defines no `Joint` subclass."""
 
 
-class AmbiguousJointClass(ValueError):
-    """Raised when a module defines several `Joint` subclasses and no stored
-    choice (or an unrecognised one) picks among them."""
+class AmbiguousJointClassError(ValueError):
+    """Raised when a module defines several `Joint` subclasses and none is picked.
 
-    def __init__(self, candidates: tuple[str, ...]):
+    Either no stored choice, or one this module does not define.
+    """
+
+    def __init__(self, candidates: tuple[str, ...]) -> None:
         self.candidates = candidates
         names = ", ".join(candidates)
         super().__init__(f"module defines several Joint subclasses ({names}); a joint_class choice is required")
@@ -42,12 +44,27 @@ class AmbiguousJointClass(ValueError):
 
 
 def find_joint_classes(source: str, filename: str = "<joint_module>") -> tuple[type, ...]:
-    """Executes `source` in a fresh module namespace and returns every `Joint`
-    subclass defined in it - imported bases excluded - in definition order."""
+    """Execute `source` in a fresh namespace and return the `Joint` subclasses it defines.
+
+    Imported bases are excluded; the order is definition order.
+
+    Parameters
+    ----------
+    source
+        The Joint Module's text.
+    filename
+        The name the module is compiled under, and what tracebacks report.
+
+    Returns
+    -------
+    Every `Joint` subclass defined in `source`, in definition order.
+    """
     module = types.ModuleType(filename)
     module.__dict__["__file__"] = filename
     code = compile(source, filename, "exec")
-    exec(code, module.__dict__)
+    # Executing the developer's own module is what this tool is for; the
+    # source is theirs, opened in their editor, and already trusted.
+    exec(code, module.__dict__)  # noqa: S102
 
     return tuple(
         obj
@@ -60,7 +77,7 @@ def select_joint_class(
     source: str,
     filename: str = "<joint_module>",
     *,
-    preferred_name: Optional[str] = None,
+    preferred_name: str | None = None,
 ) -> type:
     """Selects the `Joint` subclass a Fixture runs.
 
@@ -70,7 +87,8 @@ def select_joint_class(
     candidates = find_joint_classes(source, filename)
 
     if not candidates:
-        raise NoJointClassFound(f"no Joint subclass is defined in {filename}")
+        message = f"no Joint subclass is defined in {filename}"
+        raise NoJointClassFoundError(message)
 
     if len(candidates) == 1:
         return candidates[0]
@@ -80,4 +98,4 @@ def select_joint_class(
             if candidate.__name__ == preferred_name:
                 return candidate
 
-    raise AmbiguousJointClass(tuple(c.__name__ for c in candidates))
+    raise AmbiguousJointClassError(tuple(c.__name__ for c in candidates))
