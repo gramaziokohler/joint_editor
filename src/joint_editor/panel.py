@@ -274,6 +274,17 @@ class Button(Element):
 E = TypeVar("E", bound=Element)
 
 
+class UnknownElementError(KeyError):
+    """Raised for an interaction naming an element this panel does not have.
+
+    Its own type rather than a bare `KeyError` because a handler's *own* bug
+    is very often a `KeyError` - a dict lookup that missed - and the endpoint
+    has to tell the two apart. Catching `KeyError` there would report a real
+    handler bug as "no such element", which is both the wrong status and a
+    log line pointing at the wrong thing entirely. Still a `KeyError`
+    subclass, so callers that catch that keep working.
+    """
+
 
 class Panel:
     """The elements the overlay renders, in the order they were added.
@@ -360,7 +371,7 @@ class Panel:
         with self._lock:
             element = self._by_id.get(element_id)
             if element is None:
-                raise KeyError(element_id)
+                raise UnknownElementError(element_id)
             element.handle(value)
 
     def _bump(self) -> None:
@@ -397,7 +408,7 @@ class Panel:
             raise HTTPException(status_code=422, detail="an interaction needs a string element id")
         try:
             self.handle(element_id, event.get("value"))
-        except KeyError as exc:
+        except UnknownElementError as exc:
             logger.warning("interaction for unknown panel element %r", element_id)
             raise HTTPException(status_code=404, detail=f"no panel element {element_id!r}") from exc
         except Exception as exc:

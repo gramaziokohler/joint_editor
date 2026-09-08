@@ -379,6 +379,23 @@ def test_a_handler_that_raises_becomes_a_500_rather_than_a_silent_offline():
     assert raised.value.status_code == 500
 
 
+def test_a_handler_raising_a_key_error_is_a_500_not_a_404():
+    # The 404 path means "the renderer and this list have drifted apart". A
+    # handler whose own bug is a KeyError - a dict lookup that missed - must
+    # not borrow that status, or a real bug is reported against an element
+    # that plainly exists, with a log line naming the wrong cause.
+    def boom():
+        return {"a": 1}["b"]
+
+    panel = Panel()
+    panel.add(Button("frame", "Frame view", on_press=boom))
+
+    with pytest.raises(HTTPException) as raised:
+        panel._event_endpoint({"id": "frame", "value": None})
+
+    assert raised.value.status_code == 500
+
+
 def test_the_panel_endpoints_are_not_shadowed_by_the_overlay_asset_mount():
     # A StaticFiles mount matches everything beneath its path, so these must
     # not live under it - see `frontend`'s note.
