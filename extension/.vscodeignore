@@ -15,6 +15,10 @@ out/**/*.map
 Dockerfile
 .dockerignore
 
+# The wheels in vendor/ are the point of the archive's other half, so they
+# stay. What builds them does not - it needs the repo either way.
+scripts/**
+
 # npm's own leavings. There are no runtime dependencies to ship; vsce drops
 # devDependencies on its own, but the lockfile would ride along.
 package-lock.json

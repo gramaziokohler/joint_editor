@@ -7,15 +7,20 @@ browser viewport as you type.
 ## Before it can do anything
 
 The extension is the thin half. The Runs happen in a Python process it
-spawns, so the interpreter you select must have `joint_editor` installed —
-along with the `compas_timber` you're developing against:
+spawns from the interpreter you have selected, so `joint_editor` has to be
+installed *there* — next to the `compas_timber` you're developing against,
+which is the whole point of running in your interpreter rather than one of
+ours.
 
-```bash
-uv pip install /path/to/joint_editor   # or: pip install -e .
-```
+You don't have to go and do that yourself. Open a Joint Module with an
+interpreter that lacks it and the extension offers to install it, from
+wheels it carries; **Joint Editor: Install the Python Half into the Selected
+Interpreter** does the same thing on demand. Either way it installs into the
+interpreter VS Code has selected — the Python extension picks that, or
+`jointEditor.pythonPath` names it outright.
 
-Point the extension at that interpreter either by selecting it with the
-Python extension, or by setting `jointEditor.pythonPath` outright.
+The install needs the network and `git`: most of what it pulls is
+`compas_timber`, which comes from git rather than PyPI.
 
 ## Then
 

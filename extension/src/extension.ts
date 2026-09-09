@@ -14,6 +14,7 @@ import * as vscode from "vscode";
 import { fixturePathForModule, isJointModule, moduleUriForFixture } from "./fixtures";
 import { resolvePythonPath } from "./interpreter";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
+import { installBundledWheels, interpreterState } from "./pythonPackage";
 import { BufferEdit, PythonBridge, RunDiagnostic } from "./pythonBridge";
 
 let log: Logger;
@@ -21,7 +22,14 @@ let diagnostics: vscode.DiagnosticCollection;
 let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
+let extensionUri: vscode.Uri;
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+// Interpreters already asked about, so a debounce that fires every 300 ms
+// does not stack up a notification per keystroke about the same missing
+// package. Per session, and cleared for an interpreter once it has been
+// installed into, so a later failure can still speak up.
+const askedAbout = new Set<string>();
 
 // How long the cursor has to sit still before the bridge is told where it
 // is. Shorter than the Run debounce because a control that takes a third of
@@ -64,6 +72,21 @@ async function ensureBridge(resource: vscode.Uri): Promise<PythonBridge> {
 
 async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   const pythonPath = await resolvePythonPath(resource);
+
+  // Ask before spawning, because the failure otherwise arrives as a bridge
+  // that exits with a ModuleNotFoundError on stderr - which reaches the
+  // output channel and nowhere the developer is looking. The viewport
+  // simply never opens.
+  const state = await interpreterState(pythonPath, log);
+  if (state !== "ready") {
+    void offerThePythonHalf(state, pythonPath);
+    throw new Error(
+      state === "missing-package"
+        ? `${pythonPath} has no joint_editor installed`
+        : `${pythonPath} is not a working interpreter`,
+    );
+  }
+
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(resource);
   const cwd = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(resource.fsPath);
   const host = config(resource).get<string>("host", "localhost");
@@ -82,6 +105,85 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   log.info("bridge ready");
   bridge = started;
   return started;
+}
+
+/**
+ * Says what an installed extension cannot otherwise say: that the half of
+ * this tool which does the work is missing from the interpreter it was
+ * pointed at. The .vsix carries the wheels for exactly this moment - see
+ * pythonPackage.ts for why they go into the developer's interpreter rather
+ * than one of ours.
+ */
+async function offerThePythonHalf(state: "missing-package" | "unusable", pythonPath: string): Promise<void> {
+  if (askedAbout.has(pythonPath)) {
+    return;
+  }
+  askedAbout.add(pythonPath);
+
+  if (state === "unusable") {
+    const picked = await vscode.window.showErrorMessage(
+      `Joint Editor: ${pythonPath} did not run, so no Joint Module can. Select an interpreter that works.`,
+      "Select Interpreter",
+      "Show Log",
+    );
+    if (picked === "Select Interpreter") {
+      await vscode.commands.executeCommand("python.setInterpreter");
+    } else if (picked === "Show Log") {
+      log.show();
+    }
+    return;
+  }
+
+  const picked = await vscode.window.showWarningMessage(
+    `Joint Editor: ${pythonPath} has no joint_editor installed, so nothing can Run. Install it there?`,
+    "Install",
+    "Select Interpreter",
+    "Show Log",
+  );
+  if (picked === "Install") {
+    await installThePythonHalf(pythonPath);
+  } else if (picked === "Select Interpreter") {
+    await vscode.commands.executeCommand("python.setInterpreter");
+  } else if (picked === "Show Log") {
+    log.show();
+  }
+}
+
+/**
+ * Installs the bundled wheels and, if that worked, Runs - so the answer to
+ * "install it?" is the beams appearing, not a second prompt.
+ *
+ * Most of the wait is not the wheels: `compas_timber` comes from git
+ * (ADR-0009), so this is a network install however small the archive is.
+ */
+async function installThePythonHalf(pythonPath: string): Promise<void> {
+  try {
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `Joint Editor: installing joint_editor into ${pythonPath}`,
+        cancellable: false,
+      },
+      async () => {
+        await installBundledWheels(pythonPath, extensionUri, log);
+      },
+    );
+  } catch (error) {
+    const picked = await vscode.window.showErrorMessage(
+      `Joint Editor: the install failed - ${(error as Error).message}`,
+      "Show Log",
+    );
+    if (picked === "Show Log") {
+      log.show();
+    }
+    return;
+  }
+
+  askedAbout.delete(pythonPath);
+  const active = vscode.window.activeTextEditor;
+  if (active) {
+    scheduleModuleRun(active.document);
+  }
 }
 
 function viewportUrl(resource: vscode.Uri): string {
@@ -376,6 +478,7 @@ export function activate(context: vscode.ExtensionContext): void {
     log.openFile(logFilePath);
   }
   diagnostics = vscode.languages.createDiagnosticCollection("jointEditor");
+  extensionUri = context.extensionUri;
   context.subscriptions.push(log, diagnostics);
 
   // Before anything else this activation does, so that the console lines it
@@ -403,6 +506,15 @@ export function activate(context: vscode.ExtensionContext): void {
       if (currentPath) {
         void vscode.window.showInformationMessage(`Joint Editor is also logging to ${currentPath}`);
       }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("jointEditor.installPythonHalf", async () => {
+      const editor = vscode.window.activeTextEditor;
+      const resource = editor ? editor.document.uri : vscode.workspace.workspaceFolders?.[0]?.uri;
+      const pythonPath = await resolvePythonPath(resource ?? vscode.Uri.file(process.cwd()));
+      await installThePythonHalf(pythonPath);
     }),
   );
 

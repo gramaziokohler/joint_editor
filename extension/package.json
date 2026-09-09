@@ -30,6 +30,11 @@
         "command": "jointEditor.showLog",
         "title": "Show Log",
         "category": "Joint Editor"
+      },
+      {
+        "command": "jointEditor.installPythonHalf",
+        "title": "Install the Python Half into the Selected Interpreter",
+        "category": "Joint Editor"
       }
     ],
     "configuration": {
@@ -99,7 +104,8 @@
     "compile": "tsc -p ./",
     "watch": "tsc -w -p ./",
     "typecheck": "tsc --noEmit -p ./",
-    "vscode:prepublish": "npm run compile",
+    "vendor": "node scripts/vendor-wheels.mjs",
+    "vscode:prepublish": "npm run compile && npm run vendor",
     "package": "vsce package --allow-missing-repository"
   },
   "devDependencies": {

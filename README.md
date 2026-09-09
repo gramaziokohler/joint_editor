@@ -252,15 +252,31 @@ That's an ordinary extension afterwards: every VS Code window has it, no
 second window, no debugger. VS Code pulls in the Python extension by itself,
 since this one declares it as a dependency.
 
-What the `.vsix` does *not* carry is the Python half — it is 20 KB of
-compiled TypeScript and nothing else. The interpreter you point it at still
-needs `joint_editor` installed, which is what `uv sync` in this repo does;
-see [Which interpreter](#which-interpreter).
+The Python half travels too, as wheels inside the archive. Open a Joint
+Module against an interpreter that has no `joint_editor` and the extension
+says so and offers to install it there — or run **Joint Editor: Install the
+Python Half into the Selected Interpreter** yourself. It installs into the
+interpreter VS Code has selected, never into one of its own, so a Run still
+happens against your working copy of `compas_timber`
+([ADR-0005](docs/adr/0005-vscode-extension-with-a-three-part-seam.md)); see
+[Which interpreter](#which-interpreter).
+
+That install wants the network and `git` on PATH — `compas_timber` comes
+from git ([ADR-0009](docs/adr/0009-upstream-dependency-policy.md)), and it is
+the slow part, not the 70 KB of wheel. A venv made by `uv venv` has no pip
+in it, which is the common case here, so the extension falls back to `uv pip
+install --python` when the interpreter has no pip of its own.
+
+Working in this repo, none of that applies: `uv sync` has already put an
+editable `joint_editor` in `.venv`, and selecting that interpreter is enough.
 
 Rebuilding after a change is `npm run package` again, then the same
 `--install-extension` (VS Code replaces the installed copy) and a **Developer:
-Reload Window**. `npm run package` compiles first, so there's no separate
-build step to forget.
+Reload Window**. `npm run package` compiles the TypeScript *and* rebuilds the
+wheels from the current source ([vendor-wheels.mjs](extension/scripts/vendor-wheels.mjs)),
+so neither half of a package can be stale — but a Python change only reaches
+an interpreter that installs the new wheels, so bump the version or install
+into it again.
 
 ### From source
 

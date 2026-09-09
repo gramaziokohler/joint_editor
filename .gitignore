@@ -33,8 +33,10 @@ npm-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# Packaged extension
+# Packaged extension, and the wheels a package carries (built by
+# extension/scripts/vendor-wheels.mjs on the way into the .vsix).
 *.vsix
+extension/vendor/
 .vscode-test/
 
 # --- OS / editor ---
