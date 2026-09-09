@@ -1,0 +1,21 @@
+# What ships in the .vsix is `out/` and the manifest - nothing else. The
+# TypeScript, the tsconfig and the F5 wiring are for people working on the
+# extension, who have the repo.
+src/**
+tsconfig.json
+.vscode/**
+.gitignore
+.vscodeignore
+
+# Source maps point at `src/`, which isn't in here.
+out/**/*.map
+
+# Left over from VS Code's "Add Docker Files" - it has nothing to do with
+# running the extension.
+Dockerfile
+.dockerignore
+
+# npm's own leavings. There are no runtime dependencies to ship; vsce drops
+# devDependencies on its own, but the lockfile would ride along.
+package-lock.json
+node_modules/**

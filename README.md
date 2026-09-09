@@ -235,7 +235,34 @@ uv run joint-editor params my_joint.py my_joint.fixture.json
 
 ## Run it in VS Code
 
-The extension isn't packaged yet, so run it from source:
+Two ways in. Install it as an extension and forget it's there, or run it from
+source under the debugger — which is what you want if you're changing the
+TypeScript.
+
+### Installed
+
+```bash
+cd extension
+npm install                                    # once
+npm run package                                # -> joint-editor-0.1.0.vsix
+code --install-extension joint-editor-0.1.0.vsix
+```
+
+That's an ordinary extension afterwards: every VS Code window has it, no
+second window, no debugger. VS Code pulls in the Python extension by itself,
+since this one declares it as a dependency.
+
+What the `.vsix` does *not* carry is the Python half — it is 20 KB of
+compiled TypeScript and nothing else. The interpreter you point it at still
+needs `joint_editor` installed, which is what `uv sync` in this repo does;
+see [Which interpreter](#which-interpreter).
+
+Rebuilding after a change is `npm run package` again, then the same
+`--install-extension` (VS Code replaces the installed copy) and a **Developer:
+Reload Window**. `npm run package` compiles first, so there's no separate
+build step to forget.
+
+### From source
 
 1. Open this repo's root folder in VS Code.
 2. Press F5, or pick **Run Joint Editor extension** in the Run and Debug panel.
@@ -250,12 +277,16 @@ The `[Extension Development Host]` window is the one to work in — the first
 window is just the debugger. If you change the TypeScript, press F5 again —
 each launch recompiles first.
 
+An installed copy and a debug host are two extensions, each starting its own
+bridge on the same port — so keep only one of them open on a Joint Module at
+a time.
+
 ### Logs
 
 Both halves of the loop log to one place. The extension's own lines, and every
 line the Python bridge writes to stderr — its `logging` output *and* the
-banners its dependencies print — go to the **Joint Editor** output channel in
-the Extension Development Host window (**Joint Editor: Show Log** opens it),
+banners its dependencies print — go to the **Joint Editor** output channel of
+the window the extension is running in (**Joint Editor: Show Log** opens it),
 and to a file:
 
 ```bash
