@@ -57,8 +57,8 @@
           "enum": ["browser", "editor", "none"],
           "default": "editor",
           "enumDescriptions": [
-            "In your default external browser. The fallback when the Simple Browser webview cannot hold a WebSocket to the viewer.",
-            "In a VS Code tab beside the Joint Module, via the built-in Simple Browser. Depends on that webview being able to hold a WebSocket to the viewer, which not every setup allows - if the tab renders but stays empty, use 'browser'.",
+            "In your default external browser. The fallback when the in-editor browser cannot hold a WebSocket to the viewer.",
+            "In a VS Code tab beside the Joint Module, via VS Code's integrated browser (or the built-in Simple Browser on builds without one). Depends on that view being able to hold a WebSocket to the viewer, which not every setup allows - if the tab renders but stays empty, use 'browser'.",
             "Nowhere automatically; open it yourself with 'Joint Editor: Open Viewport'."
           ],
           "description": "Where the viewport opens after the first Run. Exactly one opens, wherever this points.",

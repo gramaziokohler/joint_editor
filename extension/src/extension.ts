@@ -95,6 +95,20 @@ function viewportUrl(resource: vscode.Uri): string {
   return `http://${host}:${port}/?ws_host=${host}&ws_port=${port}&t=${Date.now()}`;
 }
 
+/**
+ * The URL without the per-open cache-buster: what a reopen matches against
+ * to find the tab it already has, rather than opening another one.
+ */
+function viewportOrigin(resource: vscode.Uri): string {
+  const host = config(resource).get<string>("host", "localhost");
+  const port = config(resource).get<number>("port", 9001);
+  return `http://${host}:${port}/`;
+}
+
+// VS Code's integrated browser. Absent on builds that predate it, which is
+// what the probe in `openViewport` is for.
+const INTEGRATED_BROWSER_OPEN = "workbench.action.browser.open";
+
 type ViewportLocation = "editor" | "browser" | "none";
 
 function viewportLocation(resource: vscode.Uri): ViewportLocation {
@@ -107,10 +121,10 @@ function viewportLocation(resource: vscode.Uri): ViewportLocation {
  * window launching from the Python side as well is a second viewport for
  * the same Run - this function is the only thing that opens one.
  *
- * In an editor tab this is VS Code's built-in Simple Browser: the same
- * `compas_threejs` page a browser would load, docked beside the code. Not
- * the integrated webview, which is out of scope for v1 (docs/v1-scope.md,
- * ADR-0010).
+ * In an editor tab this is a browser VS Code itself provides, showing the
+ * same `compas_threejs` page an external browser would load, docked beside
+ * the code. Not a webview of our own, which is out of scope for v1
+ * (docs/v1-scope.md, ADR-0010).
  */
 async function openViewport(resource: vscode.Uri): Promise<void> {
   const location = viewportLocation(resource);
@@ -125,26 +139,52 @@ async function openViewport(resource: vscode.Uri): Promise<void> {
     return;
   }
 
-  // Simple Browser registers its commands on activation, so an unprompted
-  // `getCommands` would report `api.open` missing purely because nothing had
-  // used it yet - and we would fall back every time, losing the column.
-  // Activating first makes the probe mean what it says. Probing rather than
-  // try/catch because `api.open` rejecting *after* opening a tab would have
-  // the fallback open a second one.
-  const simpleBrowser = vscode.extensions.getExtension("vscode.simple-browser");
-  if (simpleBrowser && !simpleBrowser.isActive) {
-    await simpleBrowser.activate();
-  }
+  // Whoever we hand the URL to gets the focus with it, and the first Run
+  // happens while the developer is typing - so put the cursor back where it
+  // was, or the next few keystrokes land in a browser tab.
+  const typing = vscode.window.activeTextEditor;
 
-  const commands = await vscode.commands.getCommands(true);
-  if (commands.includes("simpleBrowser.api.open")) {
-    await vscode.commands.executeCommand("simpleBrowser.api.open", vscode.Uri.parse(url), {
-      viewColumn: vscode.ViewColumn.Beside,
-      preserveFocus: true,
+  // VS Code's own integrated browser, on the builds that have it. We ask for
+  // it by name rather than through Simple Browser, which on those builds is
+  // a forwarder to this very command and drops the placement on the way -
+  // the reason the viewport used to land on top of the code. `openToSide`
+  // puts it in the dedicated side group, and `reuseUrlFilter` aims a reopen
+  // at the tab already pointed at this host and port instead of stacking a
+  // second one beside it.
+  if ((await vscode.commands.getCommands(true)).includes(INTEGRATED_BROWSER_OPEN)) {
+    await vscode.commands.executeCommand(INTEGRATED_BROWSER_OPEN, {
+      url,
+      openToSide: true,
+      reuseUrlFilter: viewportOrigin(resource),
     });
   } else {
-    // Older builds expose only the untyped command, which takes no column.
-    await vscode.commands.executeCommand("simpleBrowser.show", url);
+    // Simple Browser registers its commands on activation, so an unprompted
+    // `getCommands` would report `api.open` missing purely because nothing
+    // had used it yet - and we would fall back every time, losing the
+    // column. Activating first makes the probe mean what it says. Probing
+    // rather than try/catch because `api.open` rejecting *after* opening a
+    // tab would have the fallback open a second one.
+    const simpleBrowser = vscode.extensions.getExtension("vscode.simple-browser");
+    if (simpleBrowser && !simpleBrowser.isActive) {
+      await simpleBrowser.activate();
+    }
+
+    if ((await vscode.commands.getCommands(true)).includes("simpleBrowser.api.open")) {
+      await vscode.commands.executeCommand("simpleBrowser.api.open", vscode.Uri.parse(url), {
+        viewColumn: vscode.ViewColumn.Beside,
+        preserveFocus: true,
+      });
+    } else {
+      // Older builds expose only the untyped command, which takes no column.
+      await vscode.commands.executeCommand("simpleBrowser.show", url);
+    }
+  }
+
+  if (typing && typing !== vscode.window.activeTextEditor) {
+    await vscode.window.showTextDocument(typing.document, {
+      viewColumn: typing.viewColumn,
+      selection: typing.selection,
+    });
   }
   log.info(`viewport opened beside the editor at ${url}`);
 }
