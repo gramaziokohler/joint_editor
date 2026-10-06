@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
+import sys
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -115,3 +120,57 @@ def test_the_run_after_a_timeout_produces_the_correct_result_with_no_interventio
     main = next(b for b in result.beams if b.role == "main_beam")
     assert main.live is True
     assert main.mesh is not None
+
+
+# The parent's whole job is to own a warm Worker and then die without any
+# chance to clean up. It prints the Worker's pid only once the Worker has
+# finished a Run, so the kernel import is behind it and - in the hung case -
+# the next request is what it is busy with when the parent goes.
+_DOOMED_PARENT = """
+import sys, time
+from joint_editor.worker import Worker
+from tests.conftest import HANG_SOURCE, T_BUTT_JOINT_SOURCE, t_fixture
+
+worker = Worker(timeout=600)
+worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+print(worker._process.pid, flush=True)
+if sys.argv[1] == "hung":
+    worker.run(HANG_SOURCE, t_fixture())
+time.sleep(600)
+"""
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGKILL is how a parent dies without cleaning up")
+@pytest.mark.parametrize("state", ["idle", "hung"])
+def test_a_worker_does_not_outlive_a_parent_that_was_killed(state):
+    """A bridge killed outright cannot close its Worker, and nothing else will.
+
+    Idle, the Worker waits forever on a queue it holds both ends of, so it
+    never sees EOF; hung, it spins a core at 100% until someone notices.
+    """
+    repo = Path(__file__).resolve().parent.parent
+    parent = subprocess.Popen(  # noqa: S603 - our own interpreter running our own script
+        [sys.executable, "-c", _DOOMED_PARENT, state], cwd=repo, stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert parent.stdout is not None
+        worker_pid = int(parent.stdout.readline())
+        time.sleep(0.5)  # let the hang get going
+    finally:
+        parent.send_signal(signal.SIGKILL)
+        parent.wait()
+
+    deadline = time.monotonic() + 10
+    while _alive(worker_pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if _alive(worker_pid):
+        os.kill(worker_pid, signal.SIGKILL)
+        pytest.fail(f"worker {worker_pid} outlived its parent")

@@ -34,7 +34,9 @@ from __future__ import annotations
 
 import logging
 import multiprocessing as mp
+import os
 import queue
+import threading
 import time
 from typing import TYPE_CHECKING
 from typing import Any
@@ -68,6 +70,7 @@ def _worker_main(request_queue: Any, response_queue: Any) -> None:
     # including the traceback behind a Run that never came back - is dropped.
     # Its stderr is the parent's, so the lines land in the same place.
     logs.configure()
+    _exit_with_parent()
     from joint_editor import run as run_module  # noqa: PLC0415 - the deferred kernel import
 
     while True:
@@ -81,6 +84,32 @@ def _worker_main(request_queue: Any, response_queue: Any) -> None:
             response_queue.put(("raise", exc))
             continue
         response_queue.put(("result", result))
+
+
+def _exit_with_parent() -> None:
+    """End this subprocess as soon as the process that owns it is gone.
+
+    A parent that exits normally takes a `daemon` Worker with it, but one
+    killed outright - a force-quit editor, a SIGKILL - gets no say, and
+    nothing else ever closes the Worker. Idle, it would wait forever on a
+    request queue it holds both ends of, so it never sees EOF; mid-hang, it
+    would spin a core at 100% indefinitely.
+
+    Waits on the parent's sentinel rather than polling `getppid()`, which
+    also holds on Windows, where an orphan is not re-parented. A pure-Python
+    hang still yields the GIL often enough for this thread to run; a hang
+    inside the geometry kernel's own C code may not, and is the one case
+    this cannot reach.
+    """
+    parent = mp.parent_process()
+    if parent is None:
+        return
+
+    def watch() -> None:
+        parent.join()
+        os._exit(1)
+
+    threading.Thread(target=watch, name="exit-with-parent", daemon=True).start()
 
 
 def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:
