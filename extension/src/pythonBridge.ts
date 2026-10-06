@@ -57,6 +57,13 @@ export interface BufferEdit {
 export interface BridgeEvents {
   onEdit(edit: BufferEdit): void;
   onDiagnostics(path: string, diagnostics: RunDiagnostic[]): void;
+  /**
+   * The bridge died on its own - a crash, a killed process, a port it could
+   * not have. Not called for a `dispose()`, which is this side's own doing.
+   * Whoever holds the bridge has to let go of it here, or they hold a dead
+   * one: nothing else ever says the process is gone.
+   */
+  onExit(): void;
 }
 
 interface PendingRequest {
@@ -133,6 +140,9 @@ export class PythonBridge implements vscode.Disposable {
         request.reject(error);
       }
       this.pending.clear();
+      if (!this.disposed) {
+        this.events.onExit();
+      }
     });
 
     this.process.on("error", (error) => {

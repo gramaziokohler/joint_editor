@@ -100,9 +100,24 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   const started = new PythonBridge(pythonPath, args, cwd, log, {
     onEdit: applyBufferEdit,
     onDiagnostics: (path, reported) => publishDiagnostics(vscode.Uri.file(path), reported),
+    onExit: () => {
+      // Only if it is still *the* bridge: a slow death arriving after a
+      // replacement is already up must not throw the replacement away.
+      if (bridge === started) {
+        bridge = undefined;
+      }
+    },
   });
   await started.waitUntilReady();
   log.info("bridge ready");
+
+  // A new bridge is a new viewer server, and the page in the viewport tab
+  // holds a socket to the old one that never reconnects (see `viewportUrl`).
+  // Left alone it goes on showing the last frame of a server that is gone -
+  // the wrong joint, and a Panel whose Knobs post into nothing. So the next
+  // Run re-points the tab, which `openViewport` does by reusing it rather
+  // than opening a second.
+  viewportOpened = false;
   bridge = started;
   return started;
 }
