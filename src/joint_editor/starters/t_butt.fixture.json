@@ -1,0 +1,22 @@
+{
+  "$schema": "./fixture.schema.json",
+  "beams": [
+    {
+      "centerline": [[500, 0, 0], [500, 600, 0]],
+      "width": 60,
+      "height": 120
+    },
+    {
+      "centerline": [[0, 0, 0], [1000, 0, 0]],
+      "width": 60,
+      "height": 120
+    }
+  ],
+  "role_bindings": {
+    "main_beam": 0,
+    "cross_beam": 1
+  },
+  "params": {
+    "setback": 0.0
+  }
+}

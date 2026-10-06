@@ -1,7 +1,8 @@
 """The terminal entry point.
 
 One Run, from a Joint Module path and a Fixture path, with the result pushed
-to a browser viewport. No VS Code involved.
+to a browser viewport - and the Starter that gives a first Run something to
+run. No VS Code involved.
 """
 
 from __future__ import annotations
@@ -18,6 +19,10 @@ from joint_editor.loader import select_joint_class
 from joint_editor.loop import diagnostics_from_result
 from joint_editor.params import joint_params
 from joint_editor.run import run
+from joint_editor.starter import DEFAULT_FIXTURE_SUFFIX
+from joint_editor.starter import InvalidModuleNameError
+from joint_editor.starter import StarterExistsError
+from joint_editor.starter import scaffold
 from joint_editor.viewport import DEFAULT_HOST
 from joint_editor.viewport import DEFAULT_PORT
 from joint_editor.viewport import Viewport
@@ -93,6 +98,20 @@ def _params(args: argparse.Namespace) -> int:
     return 0
 
 
+def _new(args: argparse.Namespace) -> int:
+    try:
+        module_path, fixture_path = scaffold(args.module, fixture_suffix=args.fixture_suffix)
+    except (InvalidModuleNameError, StarterExistsError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    # Paths only, one per line: the extension reads these back to know what
+    # to open, so anything chattier belongs on stderr.
+    print(module_path)
+    print(fixture_path)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse `argv` and dispatch to a subcommand, returning its exit status.
 
@@ -126,12 +145,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     params_parser.add_argument("module", type=Path, help="Path to the Joint Module (.py file).")
     params_parser.add_argument("fixture", type=Path, help="Path to the Fixture (.json file).")
 
+    new_parser = subparsers.add_parser(
+        "new", help="Start a new Joint Module from the T-butt Starter, with its Fixture beside it."
+    )
+    new_parser.add_argument("module", type=Path, help="Path of the Joint Module to create (.py file).")
+    new_parser.add_argument(
+        "--fixture-suffix",
+        default=DEFAULT_FIXTURE_SUFFIX,
+        help=f"What replaces .py in the Fixture's filename (default {DEFAULT_FIXTURE_SUFFIX}).",
+    )
+
     args = parser.parse_args(argv)
 
     if args.command == "run":
         return _run(args)
     if args.command == "params":
         return _params(args)
+    if args.command == "new":
+        return _new(args)
 
     return 0
 

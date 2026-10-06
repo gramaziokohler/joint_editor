@@ -8,6 +8,7 @@
  * Run path stays driveable with no VS Code present via `joint-editor run`
  * from a terminal.
  */
+import * as cp from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
@@ -199,6 +200,47 @@ async function installThePythonHalf(pythonPath: string): Promise<void> {
   if (active) {
     scheduleModuleRun(active.document);
   }
+}
+
+/**
+ * Scaffolds the Starter at `target` and opens it - which is all it takes for
+ * the first Run, since opening a Joint Module Runs it.
+ *
+ * Which files, what the class is called and whether it is safe to write are
+ * all `joint-editor new`'s call (ADR-0005); this only picks the place and
+ * opens what comes back. In particular, a save dialog's "replace?" is not a
+ * licence to overwrite: the Python side refuses an existing module or
+ * Fixture regardless, and that refusal is what reaches the developer.
+ */
+async function newJointAt(target: vscode.Uri): Promise<void> {
+  const pythonPath = await resolvePythonPath(target);
+  const state = await interpreterState(pythonPath, log);
+  if (state !== "ready") {
+    // Asked for by name, so it gets an answer even if this interpreter was
+    // already offered the install once this session.
+    askedAbout.delete(pythonPath);
+    await offerThePythonHalf(state, pythonPath);
+    return;
+  }
+
+  const args = ["-m", "joint_editor.cli", "new", target.fsPath, "--fixture-suffix", fixtureSuffix(target)];
+  log.info(`scaffolding a Starter: ${pythonPath} ${args.join(" ")}`);
+  const outcome = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+    cp.execFile(pythonPath, args, { cwd: path.dirname(target.fsPath) }, (error, stdout, stderr) => {
+      resolve({ code: error ? (typeof error.code === "number" ? error.code : null) : 0, stdout, stderr });
+    });
+  });
+
+  if (outcome.code !== 0) {
+    const reason = outcome.stderr.trim().replace(/^error: /, "") || `exited with code ${outcome.code}`;
+    log.warn(`scaffolding failed: ${reason}`);
+    void vscode.window.showErrorMessage(`Joint Editor: ${reason}`);
+    return;
+  }
+
+  const [modulePath] = outcome.stdout.trim().split(/\r?\n/);
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(modulePath));
+  await vscode.window.showTextDocument(document);
 }
 
 function viewportUrl(resource: vscode.Uri): string {
@@ -530,6 +572,27 @@ export function activate(context: vscode.ExtensionContext): void {
       const resource = editor ? editor.document.uri : vscode.workspace.workspaceFolders?.[0]?.uri;
       const pythonPath = await resolvePythonPath(resource ?? vscode.Uri.file(process.cwd()));
       await installThePythonHalf(pythonPath);
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("jointEditor.newJoint", async () => {
+      // Beside whatever is open, so a second joint lands next to the first;
+      // otherwise at the workspace root.
+      const editor = vscode.window.activeTextEditor;
+      const near =
+        editor && editor.document.uri.scheme === "file"
+          ? vscode.Uri.file(path.dirname(editor.document.uri.fsPath))
+          : vscode.workspace.workspaceFolders?.[0]?.uri;
+      const target = await vscode.window.showSaveDialog({
+        title: "Joint Editor: New Joint from Starter",
+        defaultUri: near ? vscode.Uri.joinPath(near, "my_joint.py") : undefined,
+        filters: { "Joint Module": ["py"] },
+        saveLabel: "Create Joint",
+      });
+      if (target) {
+        await newJointAt(target);
+      }
     }),
   );
 

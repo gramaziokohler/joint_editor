@@ -22,6 +22,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "jointEditor.newJoint",
+        "title": "New Joint from Starter",
+        "category": "Joint Editor"
+      },
+      {
         "command": "jointEditor.openViewport",
         "title": "Open Viewport",
         "category": "Joint Editor"

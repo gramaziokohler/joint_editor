@@ -88,15 +88,21 @@ Note that `compas_timber` is installed straight from git, not PyPI — see
 
 ## Quick start
 
-A Starter ships in [examples/](examples/), so there's nothing to write before
-you can see the loop run. From the terminal:
+A Starter ships with the tool, so there's nothing to write before you can see
+the loop run. From the terminal:
 
 ```bash
-uv run joint-editor run examples/starter_t_butt.py examples/starter_t_butt.fixture.json
+uv run joint-editor new my_joint.py
+uv run joint-editor run my_joint.py my_joint.fixture.json
 ```
 
-A browser window opens with two beams: `main_beam` butted against the face of
-`cross_beam`.
+`new` writes a T-butt joint as `my_joint.py`, with the class renamed to
+`MyJoint`, and its Fixture `my_joint.fixture.json` beside it — the pair is
+the unit, and it never overwrites either. `run` opens a browser window with
+two beams: `main_beam` butted against the face of `cross_beam`.
+
+In VS Code it's **Joint Editor: New Joint from Starter**: pick where the
+module goes, and it opens with its first Run already on screen.
 
 To get the live loop instead, open **this repo's root folder** in VS Code and
 press F5. A second window opens — the Extension Development Host — already
@@ -151,9 +157,12 @@ Now start editing:
   `add_features()`. The error lands as a red squiggle and the last good
   geometry greys out rather than vanishing.
 
-To start your own joint, copy **both** files somewhere and rename the class.
-The pair is the unit: `my_joint.py` needs `my_joint.fixture.json` beside it,
-or the extension leaves the file alone (see [Fixtures](#fixtures)).
+To start your own joint, use **Joint Editor: New Joint from Starter** (or
+`joint-editor new`) rather than copying the example: it renames the class
+after the file and writes the Fixture with it. The pair is the unit:
+`my_joint.py` needs `my_joint.fixture.json` beside it, or the extension
+leaves the file alone (see [Fixtures](#fixtures)). The example in
+[examples/](examples/) is the repo's own scratchpad and is not kept tidy.
 
 ### Which interpreter
 
@@ -197,7 +206,9 @@ completion and validation in the editor via the `$schema` key.
 
 ## Run it from the terminal
 
-No VS Code needed. Write a module and a fixture:
+No VS Code needed. `joint-editor new my_joint.py` gives you a working pair to
+start from (see [Quick start](#quick-start)); or write a module and a fixture
+yourself:
 
 ```python
 # my_joint.py

@@ -52,12 +52,13 @@ line-length = 120
 target-version = "py310"
 src = ["src", "tests", "packages/joint-editor-debug/src"]
 
-# A Starter is hand-edited source that developers copy, and its shape is the
-# tool's output rather than this project's code - it gets annotated, broken on
-# purpose and put back while a joint is being worked out. Linting it means
-# fighting the linter mid-experiment for a file whose whole point is being
-# scribbled on, so it is left alone. `tests/test_examples.py` is what actually
-# holds it honest: it runs the Starter and checks the geometry.
+# examples/ is the scratchpad the F5 Extension Development Host opens on: a
+# Joint Module that gets annotated, broken on purpose and put back while the
+# tool itself is being worked on. Linting it means fighting the linter
+# mid-experiment for a file whose whole point is being scribbled on, so it is
+# left alone. The Starter developers actually get is a different file -
+# src/joint_editor/starters/ - which is linted, and held to working by
+# `tests/test_starter.py`.
 extend-exclude = ["examples"]
 # Honour that exclusion even when a path is handed to ruff directly, which is
 # what an editor integration and a pre-commit hook both do - without this the
@@ -181,6 +182,16 @@ max-args = 8
 ]
 "src/joint_editor/cli.py" = [
     "T201",     # print is the terminal entry point's whole output channel
+]
+"src/joint_editor/starters/**" = [
+    # A Starter is copied into someone else's checkout and becomes their code,
+    # so it is written in the style a joint in compas_timber is written in,
+    # not this project's - asserts narrowing the beams, undocumented role
+    # properties, and no package around it. Everything else still applies.
+    # `tests/test_starter.py` is what holds it to actually working.
+    "S101",     # assert
+    "D102",     # undocumented-public-method
+    "INP001",   # implicit-namespace-package - a data directory, not a package
 ]
 "packages/joint-editor-debug/**" = [
     "A005",     # `debug` deliberately shadows nothing stdlib-critical
