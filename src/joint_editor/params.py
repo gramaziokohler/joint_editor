@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import inspect
 import sys
+import types
 import typing
 from dataclasses import dataclass
 from typing import Any
@@ -64,6 +65,47 @@ def joint_params(joint_class: type, role_names: Iterable[str]) -> tuple[ParamSpe
         specs.append(ParamSpec(name=name, default=default, editable=_is_editable(annotation)))
 
     return tuple(specs)
+
+
+def guess_role_bindings(joint_class: type, beam_count: int) -> dict[str, int]:
+    """Bind a Fixture's beams to the class's parameters, for a Fixture that names none.
+
+    A Stock Fixture always arrives like this (ADR-0015), since it cannot know
+    what the class under edit calls its beams; a Fixture of the developer's
+    own may too. Every `compas_timber` joint takes its beams first, so the
+    guess is the first `beam_count` parameters in signature order - unless
+    exactly that many are annotated as `Beam`, which is the better evidence
+    where a joint offers it.
+
+    Parameters
+    ----------
+    joint_class
+        The `Joint` subclass the Run is about to construct.
+    beam_count
+        How many beams the Fixture has.
+
+    Returns
+    -------
+    Each chosen parameter name mapped to its beam's index, in order.
+    """
+    from compas_timber.elements import Beam  # noqa: PLC0415 - only a Run needs it
+
+    names = [
+        name
+        for name, parameter in inspect.signature(joint_class).parameters.items()
+        if parameter.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    ]
+    typed = [name for name in names if _names_type(_resolve_annotation(joint_class, name), Beam)]
+    chosen = typed if len(typed) == beam_count else names[:beam_count]
+    return {name: index for index, name in enumerate(chosen)}
+
+
+def _names_type(annotation: Any, expected: type) -> bool:
+    """Whether `annotation` is `expected`, or an Optional of it - spelled either way."""
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        args = [a for a in typing.get_args(annotation) if a is not type(None)]
+        return len(args) == 1 and _names_type(args[0], expected)
+    return isinstance(annotation, type) and issubclass(annotation, expected)
 
 
 def _resolve_annotation(joint_class: type, name: str) -> Any:

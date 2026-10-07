@@ -14,6 +14,7 @@ get `AmbiguousJointClassError` and can offer a picker. None raises
 from __future__ import annotations
 
 import types
+from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -79,6 +80,11 @@ def find_joint_classes(
     """
     module = types.ModuleType(filename)
     module.__dict__["__file__"] = filename
+    # A module inside a package - every joint in compas_timber itself -
+    # imports its siblings relatively, and a relative import resolves
+    # against `__package__`. `__name__` stays the filename, which is how the
+    # classes defined here are told apart from the ones imported.
+    module.__dict__["__package__"] = _package_of(filename)
     if extra_globals:
         module.__dict__.update(extra_globals)
     code = compile(program, filename, "exec")
@@ -91,6 +97,18 @@ def find_joint_classes(
         for obj in vars(module).values()
         if isinstance(obj, type) and issubclass(obj, Joint) and obj is not Joint and obj.__module__ == filename
     )
+
+
+def _package_of(filename: str) -> str | None:
+    """The dotted package `filename` sits in, by its `__init__.py` files, or `None` if none."""
+    parts: list[str] = []
+    directory = Path(filename).parent
+    if filename.startswith("<"):
+        return None
+    while (directory / "__init__.py").is_file():
+        parts.insert(0, directory.name)
+        directory = directory.parent
+    return ".".join(parts) or None
 
 
 def select_joint_class(

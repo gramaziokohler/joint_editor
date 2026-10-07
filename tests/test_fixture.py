@@ -5,6 +5,7 @@ import json
 from compas.geometry import Point
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
+from joint_editor.fixture import Fixture
 from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
 from tests.conftest import T_FIXTURE_DICT
 from tests.conftest import t_fixture
@@ -108,3 +109,9 @@ def test_to_json_publishes_the_fixture_schema_alongside_and_references_it(tmp_pa
 
     written = json.loads(path.read_text())
     assert written["$schema"] == f"./{FIXTURE_SCHEMA_FILENAME}"
+
+
+def test_a_fixture_may_leave_its_role_bindings_to_be_guessed():
+    data = {key: value for key, value in T_FIXTURE_DICT.items() if key != "role_bindings"}
+
+    assert Fixture.from_dict(data).role_bindings == {}

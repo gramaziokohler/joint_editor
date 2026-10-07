@@ -12,8 +12,9 @@ import * as cp from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { fixturePathForModule, isJointModule, moduleUriForFixture } from "./fixtures";
+import { fixturePathForModule, moduleUriForFixture } from "./fixtures";
 import { resolvePythonPath } from "./interpreter";
+import { JointModules } from "./jointModules";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
 import { installBundledWheels, interpreterState } from "./pythonPackage";
 import { BufferEdit, CompasTimberOrigin, PythonBridge, RunDiagnostic } from "./pythonBridge";
@@ -24,6 +25,7 @@ let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
 let originStatus: vscode.StatusBarItem;
+let jointModules: JointModules;
 let extensionUri: vscode.Uri;
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -449,7 +451,7 @@ function reportCursor(editor: vscode.TextEditor | undefined): void {
     return;
   }
   const document = editor.document;
-  if (!isJointModule(document.uri, fixtureSuffix(document.uri))) {
+  if (!jointModules.known(document)) {
     return;
   }
 
@@ -502,9 +504,14 @@ async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePa
   }
 }
 
+/**
+ * Only for a file already known to be a Joint Module: asking on every
+ * keystroke would be a process per keystroke. One that is not yet known is
+ * asked again when it is saved (`checkOnSave`).
+ */
 function scheduleModuleRun(document: vscode.TextDocument): void {
   const suffix = fixtureSuffix(document.uri);
-  if (!isJointModule(document.uri, suffix)) {
+  if (!jointModules.known(document)) {
     return;
   }
 
@@ -541,15 +548,28 @@ async function runForFixtureSave(fixtureDocument: vscode.TextDocument): Promise<
  * a developer who opens a module and touches nothing should see its beams,
  * not an empty viewport waiting for a keystroke.
  */
-function runOnOpenIfJointModule(document: vscode.TextDocument): void {
-  if (document.languageId !== "python") {
+async function runIfJointModule(document: vscode.TextDocument): Promise<void> {
+  if (document.languageId !== "python" || document.uri.scheme !== "file") {
     return;
   }
   const suffix = fixtureSuffix(document.uri);
-  if (!isJointModule(document.uri, suffix)) {
+  const pythonPath = await resolvePythonPath(document.uri);
+  if (!(await jointModules.check(document, pythonPath, suffix))) {
     return;
   }
-  void triggerRun(document.uri, document.getText(), fixturePathForModule(document.uri, suffix));
+  await triggerRun(document.uri, document.getText(), fixturePathForModule(document.uri, suffix));
+}
+
+/**
+ * A file that was not a Joint Module when it opened may be one now - the
+ * developer just wrote the class. Saving is when that is asked again.
+ */
+function checkOnSave(document: vscode.TextDocument): void {
+  if (document.languageId !== "python" || jointModules.known(document)) {
+    return;
+  }
+  jointModules.forget(document);
+  void runIfJointModule(document);
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -561,6 +581,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   diagnostics = vscode.languages.createDiagnosticCollection("jointEditor");
   extensionUri = context.extensionUri;
+  jointModules = new JointModules(log, extensionUri, context.extensionMode === vscode.ExtensionMode.Development);
   originStatus = vscode.window.createStatusBarItem("jointEditor.compasTimber", vscode.StatusBarAlignment.Right, 100);
   originStatus.name = "Joint Editor: compas_timber";
   originStatus.command = "jointEditor.showLog";
@@ -577,11 +598,12 @@ export function activate(context: vscode.ExtensionContext): void {
   // A Joint Module already open when the extension activates should get a
   // viewport too, not only ones opened or edited from this point on.
   for (const document of vscode.workspace.textDocuments) {
-    runOnOpenIfJointModule(document);
+    void runIfJointModule(document);
   }
 
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument((document) => runOnOpenIfJointModule(document)),
+    vscode.workspace.onDidOpenTextDocument((document) => void runIfJointModule(document)),
+    vscode.workspace.onDidCloseTextDocument((document) => jointModules.forget(document)),
   );
 
   context.subscriptions.push(
@@ -659,6 +681,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (document.fileName.endsWith(".json")) {
         void runForFixtureSave(document);
       }
+      checkOnSave(document);
     }),
   );
 }

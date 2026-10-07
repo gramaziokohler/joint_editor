@@ -26,8 +26,8 @@ Things worth trying, in rough order of interest:
   geometry greys out rather than vanishing.
 
 From here on this file is yours: rename things, replace the cut, and keep the
-Fixture beside it - the two are a pair, and the module is only re-run while
-its Fixture exists.
+Fixture beside it - it is this module's test situation. Delete it and the
+module still runs, against the stock T the extension ships instead.
 """
 
 # `debug` is harmless to leave in: outside a Run it is a no-op (ADR-0003), so

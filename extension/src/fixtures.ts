@@ -1,10 +1,10 @@
 /**
  * Naming convention that pairs a Joint Module with its Fixture, in both
  * directions: `my_joint.py` <-> `my_joint<suffix>` (default suffix
- * `.fixture.json`, configurable via `jointEditor.fixtureSuffix`). A module
- * only counts as a Joint Module - and only then gets watched, run, and
- * given a viewport - once a Fixture actually exists beside it; an unrelated
- * Python file in the same workspace is left alone.
+ * `.fixture.json`, configurable via `jointEditor.fixtureSuffix`). A paired
+ * Fixture is an override, not a precondition: a Joint Module without one
+ * runs against a Stock Fixture (ADR-0015), and whether a file is a Joint
+ * Module at all is `jointModules.ts`'s question.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -16,7 +16,7 @@ export function fixturePathForModule(moduleUri: vscode.Uri, suffix: string): str
   return path.join(dir, `${stem}${suffix}`);
 }
 
-export function isJointModule(moduleUri: vscode.Uri, suffix: string): boolean {
+export function hasPairedFixture(moduleUri: vscode.Uri, suffix: string): boolean {
   return fs.existsSync(fixturePathForModule(moduleUri, suffix));
 }
 

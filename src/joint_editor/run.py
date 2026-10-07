@@ -35,6 +35,7 @@ which is what puts it in the viewport.
 from __future__ import annotations
 
 import traceback
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -46,6 +47,7 @@ import debug
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
 from joint_editor.loader import select_joint_class
+from joint_editor.params import guess_role_bindings
 from joint_editor.probes import OBSERVER
 from joint_editor.probes import PROBE_LIMIT
 from joint_editor.probes import REPR_LIMIT
@@ -226,6 +228,12 @@ def run(
         raise
     except Exception as exc:  # noqa: BLE001 - any failure in the developer's module is a LoadFailure
         return _stale_result(fixture, LoadFailure(message=str(exc), traceback=traceback.format_exc()))
+
+    # A Fixture that names no Role Bindings - every Stock Fixture - gets
+    # them guessed from the class it has just been matched with. Before
+    # anything is labelled with them, so the guess is what the Panel shows.
+    if not fixture.role_bindings:
+        fixture = replace(fixture, role_bindings=guess_role_bindings(joint_class, len(fixture.beams)))
 
     model = TimberModel()
     beams = [Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height) for spec in fixture.beams]

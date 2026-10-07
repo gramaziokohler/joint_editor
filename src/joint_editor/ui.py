@@ -41,11 +41,13 @@ if TYPE_CHECKING:
     from joint_editor.probes import Probe
     from joint_editor.result import ProbeObservation
     from joint_editor.result import RunResult
+    from joint_editor.stock import FixtureChoice
 
 # The elements this panel can hold, named because tests and any future
 # caller should reach them by the same names the renderer echoes back.
 GEOMETRY = "geometry"
 ENVIRONMENT = "environment"
+FIXTURE = "fixture"
 KNOB = "knob"
 PROBE = "probe"
 
@@ -116,6 +118,10 @@ class EditorPanel(Panel):
         # the Knob still lands directly under the readout saying whether it
         # worked.
         self._environment = self.add(Readout(ENVIRONMENT, "compas_timber", value="checking", tone="muted"))
+        # What the beams are: the module's own Fixture, or a Stock Fixture
+        # standing in for one (ADR-0015). Said, because the two look alike
+        # in the viewport and only one of them is a file you can edit.
+        self._fixture = self.add(Readout(FIXTURE, "Fixture", value="waiting for a Run", tone="muted"))
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.
         self._geometry = self.add(
@@ -145,6 +151,10 @@ class EditorPanel(Panel):
         """
         tone = "warn" if origin.kind in (MISSING, UNPACKAGED) else "muted"
         self._environment.set(origin.summary, tone)
+
+    def show_fixture(self, choice: FixtureChoice) -> None:
+        """Say which Fixture the Runs are using, or that there is none."""
+        self._fixture.set(choice.label, "warn" if choice.fixture is None else "muted")
 
     def show_knob(self, knob: Knob | None, on_change: Callable[[Any], None]) -> None:
         """Offer a control for the variable the cursor is on, or take the last one away.

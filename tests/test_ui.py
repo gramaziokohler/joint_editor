@@ -18,6 +18,7 @@ from joint_editor.result import BeamResult
 from joint_editor.result import ProbeObservation
 from joint_editor.result import RunResult
 from joint_editor.ui import ENVIRONMENT
+from joint_editor.ui import FIXTURE
 from joint_editor.ui import GEOMETRY
 from joint_editor.ui import KNOB
 from joint_editor.ui import PROBE
@@ -164,7 +165,7 @@ def test_the_knob_sits_under_the_readout_that_says_whether_it_worked():
 
     _knob(panel, "depth = 12.0\n")
 
-    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, GEOMETRY, KNOB]
+    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, FIXTURE, GEOMETRY, KNOB]
 
 
 def test_a_cursor_on_nothing_bindable_leaves_the_panel_alone():
@@ -172,7 +173,7 @@ def test_a_cursor_on_nothing_bindable_leaves_the_panel_alone():
 
     _knob(panel, "print(depth)\n")
 
-    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, GEOMETRY]
+    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, FIXTURE, GEOMETRY]
 
 
 def test_moving_the_cursor_off_a_variable_takes_its_control_away():
@@ -181,7 +182,7 @@ def test_moving_the_cursor_off_a_variable_takes_its_control_away():
 
     _knob(panel, "depth = 12.0\nprint(depth)\n", line=2)
 
-    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, GEOMETRY]
+    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, FIXTURE, GEOMETRY]
 
 
 def test_a_new_value_for_the_same_variable_updates_the_control_it_does_not_replace_it():
@@ -353,7 +354,7 @@ def test_a_probe_and_a_knob_do_not_disturb_each_other():
     panel.show_probe(Probe(name="face", line=4), [_seen("Frame(...)")])
 
     ids = [e["id"] for e in panel.state()["elements"]]
-    assert ids == [ENVIRONMENT, GEOMETRY, KNOB, PROBE]
+    assert ids == [ENVIRONMENT, FIXTURE, GEOMETRY, KNOB, PROBE]
 
 
 def _element(panel: EditorPanel, element_id: str) -> dict:

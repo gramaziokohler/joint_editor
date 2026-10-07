@@ -58,13 +58,14 @@ class Fixture:
     """The complete non-code input to a Run.
 
     `role_bindings` maps a joint's constructor parameter name (e.g. `main_beam`)
-    to an index into `beams`. `params` holds the joint's remaining constructor
+    to an index into `beams`; empty, they are guessed from the class a Run
+    selects (`joint_editor.params.guess_role_bindings`). `params` holds the joint's remaining constructor
     parameter values. `joint_class` is the Fixture's stored choice of which
     `Joint` subclass to run, when its module defines several.
     """
 
     beams: tuple[BeamSpec, ...]
-    role_bindings: dict[str, int]
+    role_bindings: dict[str, int] = field(default_factory=dict)
     params: dict[str, Any] = field(default_factory=dict)
     joint_class: str | None = None
 
@@ -73,7 +74,7 @@ class Fixture:
         """Rebuild a Fixture from its `to_dict` form."""
         return cls(
             beams=tuple(BeamSpec.from_dict(b) for b in data["beams"]),
-            role_bindings=dict(data["role_bindings"]),
+            role_bindings=dict(data.get("role_bindings", {})),
             params=dict(data.get("params", {})),
             joint_class=data.get("joint_class"),
         )

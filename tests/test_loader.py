@@ -4,6 +4,7 @@ import pytest
 
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
+from joint_editor.loader import find_joint_classes
 from joint_editor.loader import select_joint_class
 
 _AMBIGUOUS_SOURCE = """
@@ -104,3 +105,20 @@ class Second(LButtJoint):
 
     assert first.__name__ == "First"
     assert second.__name__ == "Second"
+
+
+def test_a_module_inside_a_package_can_import_its_siblings_relatively(tmp_path, monkeypatch):
+    # How every joint in compas_timber itself is written, and so what a
+    # contributor opens.
+    package = tmp_path / "my_joints"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "base.py").write_text(
+        "from compas_timber.connections import TButtJoint\n\nclass Base(TButtJoint):\n    pass\n"
+    )
+    module = package / "mine.py"
+    source = "from .base import Base\n\n\nclass Mine(Base):\n    pass\n"
+    module.write_text(source)
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    assert [cls.__name__ for cls in find_joint_classes(source, str(module))] == ["Mine"]

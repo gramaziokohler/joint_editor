@@ -1,6 +1,6 @@
 """The terminal entry point.
 
-One Run, from a Joint Module path and a Fixture path, with the result pushed
+One Run, from a Joint Module path and optionally a Fixture path, with the result pushed
 to a browser viewport - and the Starter that gives a first Run something to
 run. No VS Code involved.
 """
@@ -23,6 +23,7 @@ from joint_editor.starter import DEFAULT_FIXTURE_SUFFIX
 from joint_editor.starter import InvalidModuleNameError
 from joint_editor.starter import StarterExistsError
 from joint_editor.starter import scaffold
+from joint_editor.stock import choose_fixture
 from joint_editor.viewport import DEFAULT_HOST
 from joint_editor.viewport import DEFAULT_PORT
 from joint_editor.viewport import Viewport
@@ -46,11 +47,24 @@ def _prompt_for_joint_class(candidates: Sequence[str]) -> str:
 
 def _run(args: argparse.Namespace) -> int:
     source = args.module.read_text()
-    fixture = Fixture.from_json(args.fixture)
+    if args.fixture is not None:
+        fixture = Fixture.from_json(args.fixture)
+    else:
+        # The module's own Fixture if it has one, a Stock Fixture if not -
+        # the same choice the extension's bridge makes (ADR-0015).
+        choice = choose_fixture(source, args.module.with_name(args.module.stem + DEFAULT_FIXTURE_SUFFIX))
+        if choice.fixture is None:
+            print(f"error: {choice.problem}", file=sys.stderr)
+            return 1
+        print(f"running against {choice.label}", file=sys.stderr)
+        fixture = choice.fixture
 
     try:
         result = run(source, fixture, filename=str(args.module))
     except AmbiguousJointClassError as exc:
+        if args.fixture is None:
+            print(f"error: {exc}. Give it a Fixture to store the choice in.", file=sys.stderr)
+            return 1
         chosen = _prompt_for_joint_class(exc.candidates)
         fixture = fixture.with_joint_class(chosen)
         fixture.to_json(args.fixture)  # persists the choice across Runs
@@ -129,7 +143,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     run_parser = subparsers.add_parser("run", help="Run a Joint Module against a Fixture and show it.")
     run_parser.add_argument("module", type=Path, help="Path to the Joint Module (.py file).")
-    run_parser.add_argument("fixture", type=Path, help="Path to the Fixture (.json file).")
+    run_parser.add_argument(
+        "fixture",
+        type=Path,
+        nargs="?",
+        help="Path to the Fixture (.json file). Defaults to the one beside the module, or a Stock Fixture.",
+    )
     run_parser.add_argument("--host", default=DEFAULT_HOST)
     run_parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     run_parser.add_argument(

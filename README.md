@@ -159,9 +159,9 @@ Now start editing:
 
 To start your own joint, use **Joint Editor: New Joint from Starter** (or
 `joint-editor new`) rather than copying the example: it renames the class
-after the file and writes the Fixture with it. The pair is the unit:
-`my_joint.py` needs `my_joint.fixture.json` beside it, or the extension
-leaves the file alone (see [Fixtures](#fixtures)). The example in
+after the file and writes the Fixture with it. The Fixture is optional - any
+module that defines a joint runs - but it is where the situation your joint
+is tested in lives (see [Fixtures](#fixtures)). The example in
 [examples/](examples/) is the repo's own scratchpad and is not kept tidy.
 
 ### Which interpreter
@@ -193,11 +193,22 @@ F5 works without any interpreter fiddling.
 
 ### Fixtures
 
-A Python file is only treated as a Joint Module if a Fixture sits next to it,
-matching by name (`my_joint.py` → `my_joint.fixture.json`, configurable via
-`jointEditor.fixtureSuffix`). Every other Python file in the workspace is
-ignored — which is what stops the extension from firing on the whole of
-`compas_timber` when you have its source open.
+Any Python file that defines a `Joint` subclass is a Joint Module, and runs
+when you open it ([ADR-0015](docs/adr/0015-a-joint-module-runs-without-a-fixture-of-its-own.md)).
+Other Python files are left alone.
+
+Which beams it runs against:
+
+- **Its own Fixture**, if one sits next to it, matching by name
+  (`my_joint.py` → `my_joint.fixture.json`, configurable via
+  `jointEditor.fixtureSuffix`).
+- **A Stock Fixture** otherwise: two beams in an L, a T or an X, picked by the
+  class's `SUPPORTED_TOPOLOGY` (its own, or the `compas_timber` joint it
+  extends). The beams are bound to the joint's first parameters, in order.
+  Other topologies need a Fixture of their own; the Problems panel says so.
+
+The viewport's Panel says which of the two you are looking at. `role_bindings`
+may be left out of your own Fixture too, to have them guessed the same way.
 
 v1 has no UI for authoring a Fixture: it's data, not code
 ([ADR-0011](docs/adr/0011-the-fixture-is-data-not-code.md)), and you edit it as

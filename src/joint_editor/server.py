@@ -19,6 +19,10 @@ Wire protocol, one JSON object per line:
 
     -> {"id": 1, "cmd": "run", "module_path": str, "module_source": str,
         "fixture_path": str, "fuse_seconds": float}
+
+`fixture_path` is where the module's own Fixture would be. It need not
+exist: without one, the Run uses a Stock Fixture (ADR-0015,
+`joint_editor.stock`), and which one is this side's call.
     <- {"id": 1, "ok": true, "pushed": bool,
         "diagnostics": [{"message": str, "severity": "error"|"warning", "line": int|null}]}
 
@@ -79,7 +83,6 @@ from typing import Any
 
 from joint_editor import logs
 from joint_editor.environment import compas_timber_origin
-from joint_editor.fixture import Fixture
 from joint_editor.knobs import find_knob
 from joint_editor.knobs import turn
 from joint_editor.loader import AmbiguousJointClassError
@@ -89,6 +92,7 @@ from joint_editor.loop import FuseState
 from joint_editor.loop import decide_push
 from joint_editor.loop import diagnostics_from_result
 from joint_editor.probes import find_probe
+from joint_editor.stock import choose_fixture
 from joint_editor.ui import EditorPanel
 from joint_editor.viewport import DEFAULT_HOST
 from joint_editor.viewport import DEFAULT_PORT
@@ -100,6 +104,7 @@ if TYPE_CHECKING:
 
     from joint_editor.knobs import Knob
     from joint_editor.probes import Probe
+    from joint_editor.stock import FixtureChoice
 
 # Named explicitly rather than from `__name__`: this module is started as
 # `python -m joint_editor.server`, so `__name__` is `"__main__"` here - which
@@ -266,6 +271,10 @@ class Bridge:
         self._source: str | None = None
         self._fixture_path: str | None = None
         self._fuse_seconds = DEFAULT_FUSE_SECONDS
+        # The Fixture each module last ran against, for a buffer that does
+        # not parse: its topology is unreadable for the moment, but not
+        # changed, and the beams it was showing should stay the ones ghosted.
+        self._last_choice: dict[str, FixtureChoice] = {}
         self._cursor_line: int | None = None
         self._knob: Knob | None = None
         self._probe: Probe | None = None
@@ -360,10 +369,17 @@ class Bridge:
             # which Fixture the module is paired with. Nothing to run against.
             return False, []
         try:
-            fixture = Fixture.from_json(fixture_path)
+            choice = choose_fixture(source, fixture_path, fallback=self._last_choice.get(module_path))
         except Exception as exc:  # noqa: BLE001 - any unreadable Fixture is one diagnostic
             logger.warning("fixture %s did not load: %s", fixture_path, exc)
             return False, [_diagnostic_dict(f"fixture: {exc}", "error")]
+        self._panel.show_fixture(choice)
+        fixture = choice.fixture
+        if fixture is None:
+            logger.info("no fixture for %s: %s", Path(module_path).name, choice.problem)
+            return False, [_diagnostic_dict(choice.problem or "no Fixture to run against", "error")]
+        if fixture.beams:
+            self._last_choice[module_path] = choice
 
         with self._run_lock:
             started = time.monotonic()

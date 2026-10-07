@@ -20,7 +20,7 @@ FIXTURE_JSON_SCHEMA = {
         "Role Bindings, and joint constructor parameters."
     ),
     "type": "object",
-    "required": ["beams", "role_bindings"],
+    "required": ["beams"],
     "additionalProperties": False,
     "properties": {
         "$schema": {"type": "string"},
@@ -52,7 +52,10 @@ FIXTURE_JSON_SCHEMA = {
         "role_bindings": {
             "type": "object",
             "additionalProperties": {"type": "integer", "minimum": 0},
-            "description": "Maps a joint constructor parameter name to an index into `beams`.",
+            "description": (
+                "Maps a joint constructor parameter name to an index into `beams`. Leave it out to have "
+                "the beams bound to the joint's first parameters, in order."
+            ),
         },
         "params": {
             "type": "object",

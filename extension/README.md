@@ -26,8 +26,9 @@ The install needs the network and `git`: most of what it pulls is
 
 **Joint Editor: New Joint from Starter** writes a `my_joint.py` that already
 runs, with its `my_joint.fixture.json` beside it, and opens it. Or open any
-`my_joint.py` that has a `my_joint.fixture.json` beside it, and start
-typing. The viewport opens in a tab next to the code after the first Run;
+Python file that defines a `Joint` subclass - one of `compas_timber`'s own
+included - and start typing: without a Fixture of its own it runs against a
+stock L, T or X one, picked by its `SUPPORTED_TOPOLOGY`. The viewport opens in a tab next to the code after the first Run;
 **Joint Editor: Open Viewport** reopens it, and **Joint Editor: Show Log**
 is where both halves of the loop write.
 
