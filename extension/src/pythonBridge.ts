@@ -30,6 +30,19 @@ export interface RunResponse {
   diagnostics: RunDiagnostic[];
 }
 
+/**
+ * Which `compas_timber` the bridge's Runs import, as it announced on `ready`
+ * (ADR-0016). Every field, the summary included, is the Python side's to
+ * decide - this side only puts it where the developer can see it.
+ */
+export interface CompasTimberOrigin {
+  kind: string;
+  version: string | null;
+  location: string | null;
+  source: string | null;
+  summary: string;
+}
+
 /** Where the cursor is, so the bridge can offer a Knob or a Probe for the variable it
  * is on. `line` is 1-based, as the wire protocol counts lines everywhere. */
 export interface CursorRequest {
@@ -84,6 +97,7 @@ export class PythonBridge implements vscode.Disposable {
   private readonly ready: Promise<void>;
   private nextId = 1;
   private disposed = false;
+  private announcedOrigin: CompasTimberOrigin | undefined;
 
   constructor(
     pythonPath: string,
@@ -165,6 +179,7 @@ export class PythonBridge implements vscode.Disposable {
     }
 
     if (message.event === "ready") {
+      this.announcedOrigin = message.compas_timber as CompasTimberOrigin | undefined;
       resolveReady();
       return;
     }
@@ -199,6 +214,12 @@ export class PythonBridge implements vscode.Disposable {
 
   async waitUntilReady(): Promise<void> {
     return this.ready;
+  }
+
+  /** What `ready` said about `compas_timber`; undefined until then, or from a
+   * bridge too old to say. */
+  get origin(): CompasTimberOrigin | undefined {
+    return this.announcedOrigin;
   }
 
   async run(request: RunRequest): Promise<RunResponse> {

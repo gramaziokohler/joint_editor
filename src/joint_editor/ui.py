@@ -26,6 +26,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
+from joint_editor.environment import MISSING
+from joint_editor.environment import UNPACKAGED
 from joint_editor.panel import Panel
 from joint_editor.panel import Readout
 from joint_editor.probes import PROBE_LIMIT
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sequence
 
+    from joint_editor.environment import Origin
     from joint_editor.knobs import Knob
     from joint_editor.probes import Probe
     from joint_editor.result import ProbeObservation
@@ -42,6 +45,7 @@ if TYPE_CHECKING:
 # The elements this panel can hold, named because tests and any future
 # caller should reach them by the same names the renderer echoes back.
 GEOMETRY = "geometry"
+ENVIRONMENT = "environment"
 KNOB = "knob"
 PROBE = "probe"
 
@@ -107,6 +111,11 @@ class EditorPanel(Panel):
 
     def __init__(self) -> None:
         super().__init__()
+        # Which `compas_timber` the Runs import (ADR-0016). First, because it
+        # holds for the whole session rather than for one Run - and so that
+        # the Knob still lands directly under the readout saying whether it
+        # worked.
+        self._environment = self.add(Readout(ENVIRONMENT, "compas_timber", value="checking", tone="muted"))
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.
         self._geometry = self.add(
@@ -125,6 +134,17 @@ class EditorPanel(Panel):
         """Report a Run that reached the viewport."""
         value, tone = _describe(result)
         self._geometry.set(value, tone)
+
+    def show_environment(self, origin: Origin) -> None:
+        """Say which `compas_timber` the Runs import.
+
+        Quiet when it is an ordinary install of any kind, since that is the
+        normal state and the readout is there to be glanced at. Not when
+        there is no package behind it, or none at all: then the version a
+        Run used is something nobody can say.
+        """
+        tone = "warn" if origin.kind in (MISSING, UNPACKAGED) else "muted"
+        self._environment.set(origin.summary, tone)
 
     def show_knob(self, knob: Knob | None, on_change: Callable[[Any], None]) -> None:
         """Offer a control for the variable the cursor is on, or take the last one away.

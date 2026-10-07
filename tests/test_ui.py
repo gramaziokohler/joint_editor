@@ -8,12 +8,16 @@ from __future__ import annotations
 
 from compas.datastructures import Mesh
 
+from joint_editor.environment import EDITABLE
+from joint_editor.environment import UNPACKAGED
+from joint_editor.environment import Origin
 from joint_editor.knobs import find_knob
 from joint_editor.probes import PROBE_LIMIT
 from joint_editor.probes import Probe
 from joint_editor.result import BeamResult
 from joint_editor.result import ProbeObservation
 from joint_editor.result import RunResult
+from joint_editor.ui import ENVIRONMENT
 from joint_editor.ui import GEOMETRY
 from joint_editor.ui import KNOB
 from joint_editor.ui import PROBE
@@ -160,7 +164,7 @@ def test_the_knob_sits_under_the_readout_that_says_whether_it_worked():
 
     _knob(panel, "depth = 12.0\n")
 
-    assert [e["id"] for e in panel.state()["elements"]] == [GEOMETRY, KNOB]
+    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, GEOMETRY, KNOB]
 
 
 def test_a_cursor_on_nothing_bindable_leaves_the_panel_alone():
@@ -168,7 +172,7 @@ def test_a_cursor_on_nothing_bindable_leaves_the_panel_alone():
 
     _knob(panel, "print(depth)\n")
 
-    assert [e["id"] for e in panel.state()["elements"]] == [GEOMETRY]
+    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, GEOMETRY]
 
 
 def test_moving_the_cursor_off_a_variable_takes_its_control_away():
@@ -177,7 +181,7 @@ def test_moving_the_cursor_off_a_variable_takes_its_control_away():
 
     _knob(panel, "depth = 12.0\nprint(depth)\n", line=2)
 
-    assert [e["id"] for e in panel.state()["elements"]] == [GEOMETRY]
+    assert [e["id"] for e in panel.state()["elements"]] == [ENVIRONMENT, GEOMETRY]
 
 
 def test_a_new_value_for_the_same_variable_updates_the_control_it_does_not_replace_it():
@@ -349,4 +353,32 @@ def test_a_probe_and_a_knob_do_not_disturb_each_other():
     panel.show_probe(Probe(name="face", line=4), [_seen("Frame(...)")])
 
     ids = [e["id"] for e in panel.state()["elements"]]
-    assert ids == [GEOMETRY, KNOB, PROBE]
+    assert ids == [ENVIRONMENT, GEOMETRY, KNOB, PROBE]
+
+
+def _element(panel: EditorPanel, element_id: str) -> dict:
+    (element,) = [e for e in panel.state()["elements"] if e["id"] == element_id]
+    return element
+
+
+def test_the_panel_says_which_compas_timber_drew_it():
+    panel = EditorPanel()
+
+    panel.show_environment(Origin(EDITABLE, "2.2.0", "/dev/compas_timber/src/compas_timber", "/dev/compas_timber"))
+
+    assert _element(panel, ENVIRONMENT) == {
+        "type": "readout",
+        "id": ENVIRONMENT,
+        "label": "compas_timber",
+        "value": "2.2.0 · editable",
+        "tone": "muted",
+    }
+
+
+def test_a_compas_timber_with_no_package_behind_it_is_flagged():
+    # Nobody can say which version drew this, which is worth a glance.
+    panel = EditorPanel()
+
+    panel.show_environment(Origin(UNPACKAGED, location="/somewhere/compas_timber"))
+
+    assert _element(panel, ENVIRONMENT)["tone"] == "warn"

@@ -57,7 +57,11 @@ Fixture file, an ambiguous/missing Joint class - neither of which is a
 more diagnostics to show, not a different kind of response. Only a broken
 request (unparseable JSON, an unknown `cmd`) gets `{"ok": false, "error": str}`.
 Immediately on startup, before any request, a line with no `id` announces
-readiness: `{"event": "ready"}`.
+readiness, and says which `compas_timber` the Runs will import (ADR-0016,
+`joint_editor.environment`):
+
+    <- {"event": "ready", "compas_timber": {"kind": str, "version": str|null,
+        "location": str|null, "source": str|null, "summary": str}}
 """
 
 from __future__ import annotations
@@ -74,6 +78,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from joint_editor import logs
+from joint_editor.environment import compas_timber_origin
 from joint_editor.fixture import Fixture
 from joint_editor.knobs import find_knob
 from joint_editor.knobs import turn
@@ -236,6 +241,14 @@ class Bridge:
         # rather than in the browser - same split as everything else in this
         # module (ADR-0005).
         self._panel = EditorPanel()
+        # Which `compas_timber` the Worker will import. Asked once: the
+        # Worker shares this interpreter and `sys.path`, and neither changes
+        # under a running bridge.
+        self.origin = compas_timber_origin()
+        logger.info(
+            "compas_timber: %s, importing from %s", self.origin.summary, self.origin.location or "nowhere"
+        )
+        self._panel.show_environment(self.origin)
         self._viewport = Viewport.connect(
             host=host, port=port, custom_frontend=custom_frontend, panel=self._panel
         )
@@ -546,7 +559,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         open_browser=not args.no_browser,
         custom_frontend=not args.stock_frontend,
     )
-    wire.send({"event": "ready"})
+    wire.send({"event": "ready", "compas_timber": bridge.origin.as_dict()})
     logger.info("ready")
     try:
         _serve(bridge, sys.stdin, wire)

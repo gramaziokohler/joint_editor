@@ -16,13 +16,14 @@ import { fixturePathForModule, isJointModule, moduleUriForFixture } from "./fixt
 import { resolvePythonPath } from "./interpreter";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
 import { installBundledWheels, interpreterState } from "./pythonPackage";
-import { BufferEdit, PythonBridge, RunDiagnostic } from "./pythonBridge";
+import { BufferEdit, CompasTimberOrigin, PythonBridge, RunDiagnostic } from "./pythonBridge";
 
 let log: Logger;
 let diagnostics: vscode.DiagnosticCollection;
 let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
+let originStatus: vscode.StatusBarItem;
 let extensionUri: vscode.Uri;
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -106,11 +107,13 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
       // replacement is already up must not throw the replacement away.
       if (bridge === started) {
         bridge = undefined;
+        originStatus.hide();
       }
     },
   });
   await started.waitUntilReady();
   log.info("bridge ready");
+  showOrigin(started.origin);
 
   // A new bridge is a new viewer server, and the page in the viewport tab
   // holds a socket to the old one that never reconnects (see `viewportUrl`).
@@ -121,6 +124,28 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   viewportOpened = false;
   bridge = started;
   return started;
+}
+
+/**
+ * Puts which `compas_timber` the Runs import in the status bar, for as long
+ * as the bridge that said so is alive (ADR-0016). The same thing the Panel
+ * says in the viewport, here because the viewport is not always open - and
+ * this is the question to have answered before trusting anything it shows.
+ */
+function showOrigin(origin: CompasTimberOrigin | undefined): void {
+  if (!origin) {
+    originStatus.hide();
+    return;
+  }
+  originStatus.text = `$(package) compas_timber ${origin.summary}`;
+  originStatus.tooltip = [
+    `Joint Editor Runs import compas_timber ${origin.summary}`,
+    `from ${origin.location ?? "nowhere - it is not installed"}`,
+    origin.source ? `(${origin.source})` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  originStatus.show();
 }
 
 /**
@@ -536,7 +561,10 @@ export function activate(context: vscode.ExtensionContext): void {
   }
   diagnostics = vscode.languages.createDiagnosticCollection("jointEditor");
   extensionUri = context.extensionUri;
-  context.subscriptions.push(log, diagnostics);
+  originStatus = vscode.window.createStatusBarItem("jointEditor.compasTimber", vscode.StatusBarAlignment.Right, 100);
+  originStatus.name = "Joint Editor: compas_timber";
+  originStatus.command = "jointEditor.showLog";
+  context.subscriptions.push(log, diagnostics, originStatus);
 
   // Before anything else this activation does, so that the console lines it
   // provokes are captured too.
