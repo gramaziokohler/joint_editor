@@ -9,11 +9,15 @@ A complete, self-contained Python module defining one `Joint` subclass and any h
 _Avoid_: script, snippet, joint definition, joint file
 
 **Fixture**:
-The complete non-code input to a Run: the beams and their cross-sections, the Role Bindings, and the values of the joint's remaining parameters. Declarative and serializable — never Python. Bound to one class rather than to a module, since a Joint Module may define several. Saved alongside its Joint Module as that module's test fixture.
+The complete non-code input to a Run: the beams and their cross-sections, the Role Bindings, and the values of the joint's remaining parameters. Declarative and serializable — never Python. Bound to one class rather than to a module, since a Joint Module may define several. Saved alongside its Joint Module as that module's test fixture when the situation is the developer's own; otherwise a **Stock Fixture** stands in (ADR-0015).
 _Avoid_: scene, setup, test case, model, assembly, parameter set
 
+**Stock Fixture**:
+A Fixture shipped with the tool, one per topology (L, T, X), used for any Joint Module with no Fixture of its own - chosen by the class's `SUPPORTED_TOPOLOGY`, with its Role Bindings always guessed. What lets opening a module be the whole setup.
+_Avoid_: default scenario, default fixture, sample
+
 **Starter**:
-A (Joint Module, Fixture) pair a new joint begins life as — the two cannot be shipped separately, since a module's `SUPPORTED_TOPOLOGY` has to agree with the beams it is run against. One per topology.
+A (Joint Module, Fixture) pair a new joint begins life as — the two cannot be shipped separately, since a module's `SUPPORTED_TOPOLOGY` has to agree with the beams it is run against. One per topology. For a topology with a Stock Fixture this pairing is no longer what makes the first Run work, only what gives the module a test fixture of its own.
 _Avoid_: template, boilerplate, scaffold, example
 
 **Role Binding**:
@@ -29,6 +33,10 @@ _Avoid_: execution, evaluation, compile
 **Worker**:
 The OS process that performs Runs. Warm (its imports are already paid for), disposable, and holds no session state, so it can be killed and respawned at any time without loss.
 _Avoid_: kernel, session, sandbox, interpreter
+
+**Environment**:
+The Python environment a Worker runs in, and so which `compas_timber` a Run uses. **Managed** - built by the extension from a lockfile it ships, pinned to a known `compas_timber` - unless the developer opts into a **Custom** one of their own, typically holding an editable `compas_timber`. Always shown, never inferred (ADR-0016).
+_Avoid_: venv, interpreter, runtime, installation
 
 **Sweep**:
 Dragging a single Fixture parameter — the angle between beams, the orientation of the whole assembly — and watching the Runs update live, to judge by eye whether the joint behaves sensibly across the range. A way of looking, never a pass or a fail.
