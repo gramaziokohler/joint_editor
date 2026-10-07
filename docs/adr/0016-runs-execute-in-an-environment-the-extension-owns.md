@@ -26,7 +26,7 @@ There are two **Environments** a Worker can run in, and the developer always see
 
 - Supersedes ADR-0005's "inherit the interpreter selected in VS Code". The three-part seam itself stands.
 - A first activation needs the network and a few minutes. Offline first use is not supported.
-- The extension needs uv: shipped per platform (`vsce package --target`) or fetched on first run. Decided when the Managed Environment is built.
+- The extension needs uv, and fetches it on first run rather than shipping it, so one `.vsix` serves every platform: a pinned release, checked against checksums recorded in the extension rather than ones downloaded beside it. Never the uv on PATH, which would make the environment depend on what else is installed.
 - A new `compas_timber` release reaches Managed users through an extension release.
 - In the Custom mode the bridge and the Worker can hold different versions of `compas`. Whatever crosses between them has to be data rather than pickled objects of a version the other side may not have.
 - The status bar item is the one new VS Code-shaped piece; what it says is decided in Python.

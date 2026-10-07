@@ -166,30 +166,34 @@ is tested in lives (see [Fixtures](#fixtures)). The example in
 
 ### Which interpreter
 
-The extension runs `joint_editor` under whichever interpreter you've selected
-in VS Code, so that the joint runs against *your* working copy of
-`compas_timber` — that's the point, since you may be editing that too.
+Joint Modules run in one of two environments, and the status bar — and the
+viewport's Panel — always say which `compas_timber` that means
+([ADR-0016](docs/adr/0016-runs-execute-in-an-environment-the-extension-owns.md)):
 
-The catch: that interpreter needs **both** packages. Selecting a compas_timber
-checkout's own `.venv`, which has no `joint_editor` in it, fails with
-`ModuleNotFoundError` in the "Joint Editor" output channel. Install joint_editor
-into the venv you want to use:
+- **Managed** (the default). Joint Editor's own, built on first use with a
+  pinned `compas_timber`. Nothing to install. If the interpreter VS Code has
+  selected can't find `compas_timber`, the extension offers once to select
+  this one instead, so the imports in your module resolve in the editor too.
+- **Custom**. An interpreter of yours — typically one with an editable
+  `compas_timber` you are changing alongside the joint:
 
-```bash
-uv pip install --python /path/to/other/.venv/bin/python -e /path/to/joint_editor
-```
+  ```json
+  "jointEditor.environment": "custom",
+  "jointEditor.pythonPath": "${workspaceFolder}/.venv/bin/python"
+  ```
 
-If the Python extension can't resolve an interpreter — most often in a window
-with no folder open — name one directly instead, and skip the picker
-altogether:
+  Without `jointEditor.pythonPath` it is the interpreter selected in VS Code.
+  That interpreter needs `joint_editor` installed, and Joint Editor never
+  installs into it — an environment you chose is yours to change:
 
-```json
-"jointEditor.pythonPath": "${workspaceFolder}/../.venv/bin/python"
-```
+  ```bash
+  uv pip install --python /path/to/.venv/bin/python -e /path/to/joint_editor
+  ```
 
-That setting wins over the Python extension's selection when set. It's what
-[examples/.vscode/settings.json](examples/.vscode/settings.json) uses so that
-F5 works without any interpreter fiddling.
+**Joint Editor: Rebuild Its Python Environment** starts the managed one over,
+if it ever gets into a state you don't trust. The F5 setup below uses a Custom
+Environment, so that what runs is this repo's editable `joint_editor` rather
+than the wheels it last packaged.
 
 ### Fixtures
 
@@ -274,31 +278,22 @@ That's an ordinary extension afterwards: every VS Code window has it, no
 second window, no debugger. VS Code pulls in the Python extension by itself,
 since this one declares it as a dependency.
 
-The Python half travels too, as wheels inside the archive. Open a Joint
-Module against an interpreter that has no `joint_editor` and the extension
-says so and offers to install it there — or run **Joint Editor: Install the
-Python Half into the Selected Interpreter** yourself. It installs into the
-interpreter VS Code has selected, never into one of its own, so a Run still
-happens against your working copy of `compas_timber`
-([ADR-0005](docs/adr/0005-vscode-extension-with-a-three-part-seam.md)); see
-[Which interpreter](#which-interpreter).
-
-That install wants the network and `git` on PATH — `compas_timber` comes
-from git ([ADR-0009](docs/adr/0009-upstream-dependency-policy.md)), and it is
-the slow part, not the 70 KB of wheel. A venv made by `uv venv` has no pip
-in it, which is the common case here, so the extension falls back to `uv pip
-install --python` when the interpreter has no pip of its own.
-
-Working in this repo, none of that applies: `uv sync` has already put an
-editable `joint_editor` in `.venv`, and selecting that interpreter is enough.
+The Python half travels too. The first time you open a Joint Module, the
+extension builds its own Python environment with [uv](https://docs.astral.sh/uv/)
+— fetching uv itself, and Python if it has to — from the wheels and the pinned
+requirements inside the archive. That takes the network and a few minutes
+once; after that it is reused, and only rebuilt when an update changes what is
+pinned. `compas_timber` in it is the commit this repo's `uv.lock` holds, and
+the status bar says so. See [Which interpreter](#which-interpreter) for running
+against your own `compas_timber` instead.
 
 Rebuilding after a change is `npm run package` again, then the same
 `--install-extension` (VS Code replaces the installed copy) and a **Developer:
 Reload Window**. `npm run package` compiles the TypeScript *and* rebuilds the
-wheels from the current source ([vendor-wheels.mjs](extension/scripts/vendor-wheels.mjs)),
-so neither half of a package can be stale — but a Python change only reaches
-an interpreter that installs the new wheels, so bump the version or install
-into it again.
+wheels and the requirements from the current source and lock
+([vendor-wheels.mjs](extension/scripts/vendor-wheels.mjs)), so neither half of
+a package can be stale. The environment is named by a hash of exactly those
+files, so a changed wheel gets a fresh one on its own.
 
 ### From source
 
@@ -306,8 +301,8 @@ into it again.
 2. Press F5, or pick **Run Joint Editor extension** in the Run and Debug panel.
    That compiles the TypeScript and opens a second VS Code window — the
    Extension Development Host — with the extension loaded.
-3. In that second window, open a folder holding your `my_joint.py` and
-   `my_joint.fixture.json`, and open the Python file.
+3. In that second window, open a Python file that defines a joint - the
+   `examples/` folder it opens on has one.
 4. Start typing. The browser viewport updates when you pause; saving the
    fixture re-runs too.
 

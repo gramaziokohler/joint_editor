@@ -13,10 +13,11 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { fixturePathForModule, moduleUriForFixture } from "./fixtures";
-import { resolvePythonPath } from "./interpreter";
+import { runEnvironment, selectInterpreter, selectedInterpreter } from "./interpreter";
 import { JointModules } from "./jointModules";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
-import { installBundledWheels, interpreterState } from "./pythonPackage";
+import { ManagedEnvironment } from "./managedEnvironment";
+import { findsCompasTimber, interpreterState } from "./pythonPackage";
 import { BufferEdit, CompasTimberOrigin, PythonBridge, RunDiagnostic } from "./pythonBridge";
 
 let log: Logger;
@@ -26,13 +27,19 @@ let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
 let originStatus: vscode.StatusBarItem;
 let jointModules: JointModules;
+let managed: ManagedEnvironment;
+let workspaceState: vscode.Memento;
+// Asked at most once a session whether to select the Managed Environment as
+// the workspace interpreter, and never again once declined for good.
+let interpreterOffered = false;
+const INTERPRETER_OFFER_KEY = "jointEditor.interpreterOffer";
+let managedFailureShown = false;
 let extensionUri: vscode.Uri;
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-// Interpreters already asked about, so a debounce that fires every 300 ms
-// does not stack up a notification per keystroke about the same missing
-// package. Per session, and cleared for an interpreter once it has been
-// installed into, so a later failure can still speak up.
+// Custom interpreters already reported, so a debounce that fires every
+// 300 ms does not stack up a notification per keystroke about the same
+// missing package. Per session.
 const askedAbout = new Set<string>();
 
 // How long the cursor has to sit still before the bridge is told where it
@@ -74,22 +81,45 @@ async function ensureBridge(resource: vscode.Uri): Promise<PythonBridge> {
   return bridgeStarting;
 }
 
-async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
-  const pythonPath = await resolvePythonPath(resource);
+/**
+ * The interpreter a Run uses for `resource` (ADR-0016), ready to use: the
+ * Managed Environment, built on first need, or a Custom one checked for
+ * `joint_editor`. Throws when there is none - having already told the
+ * developer why, since a Run that never starts is otherwise silent.
+ */
+async function pythonForRuns(resource: vscode.Uri): Promise<{ pythonPath: string; isManaged: boolean }> {
+  const environment = await runEnvironment(resource);
+  if (environment.kind === "managed") {
+    let pythonPath: string;
+    try {
+      pythonPath = await managed.ensure();
+    } catch (error) {
+      void reportManagedFailure(error as Error);
+      throw error;
+    }
+    void offerAsInterpreter(resource, pythonPath);
+    return { pythonPath, isManaged: true };
+  }
 
+  const { pythonPath } = environment;
   // Ask before spawning, because the failure otherwise arrives as a bridge
   // that exits with a ModuleNotFoundError on stderr - which reaches the
   // output channel and nowhere the developer is looking. The viewport
   // simply never opens.
   const state = await interpreterState(pythonPath, log);
   if (state !== "ready") {
-    void offerThePythonHalf(state, pythonPath);
+    void reportCustomInterpreter(state, pythonPath);
     throw new Error(
       state === "missing-package"
         ? `${pythonPath} has no joint_editor installed`
         : `${pythonPath} is not a working interpreter`,
     );
   }
+  return { pythonPath, isManaged: false };
+}
+
+async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
+  const { pythonPath, isManaged } = await pythonForRuns(resource);
 
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(resource);
   const cwd = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(resource.fsPath);
@@ -115,7 +145,7 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   });
   await started.waitUntilReady();
   log.info("bridge ready");
-  showOrigin(started.origin);
+  showOrigin(started.origin, isManaged ? undefined : pythonPath);
 
   // A new bridge is a new viewer server, and the page in the viewport tab
   // holds a socket to the old one that never reconnects (see `viewportUrl`).
@@ -133,8 +163,10 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
  * as the bridge that said so is alive (ADR-0016). The same thing the Panel
  * says in the viewport, here because the viewport is not always open - and
  * this is the question to have answered before trusting anything it shows.
+ * `customPython` is the interpreter of a Custom Environment; without one,
+ * the Runs are in the Managed Environment.
  */
-function showOrigin(origin: CompasTimberOrigin | undefined): void {
+function showOrigin(origin: CompasTimberOrigin | undefined, customPython: string | undefined): void {
   if (!origin) {
     originStatus.hide();
     return;
@@ -144,48 +176,70 @@ function showOrigin(origin: CompasTimberOrigin | undefined): void {
     `Joint Editor Runs import compas_timber ${origin.summary}`,
     `from ${origin.location ?? "nowhere - it is not installed"}`,
     origin.source ? `(${origin.source})` : "",
+    customPython ? `in ${customPython}, the Custom Environment` : "in Joint Editor's Managed Environment",
   ]
     .filter(Boolean)
     .join("\n");
   originStatus.show();
 }
 
+function rerunActive(): void {
+  const active = vscode.window.activeTextEditor;
+  if (active) {
+    scheduleModuleRun(active.document);
+  }
+}
+
+/** Once: what went wrong building the Managed Environment, and a way to try again. */
+async function reportManagedFailure(error: Error, askedFor = false): Promise<void> {
+  if (managedFailureShown && !askedFor) {
+    return;
+  }
+  managedFailureShown = true;
+  const picked = await vscode.window.showErrorMessage(
+    `Joint Editor could not set up its Python environment: ${error.message}`,
+    "Retry",
+    "Show Log",
+  );
+  if (picked === "Retry") {
+    managedFailureShown = false;
+    managed.forgetFailure();
+    rerunActive();
+  } else if (picked === "Show Log") {
+    log.show();
+  }
+}
+
 /**
- * Says what an installed extension cannot otherwise say: that the half of
- * this tool which does the work is missing from the interpreter it was
- * pointed at. The .vsix carries the wheels for exactly this moment - see
- * pythonPackage.ts for why they go into the developer's interpreter rather
- * than one of ours.
+ * Says that a Custom Environment cannot run a Joint Module, and offers the
+ * Managed one. What it never offers is to install into it: an interpreter
+ * the developer chose is theirs to change (ADR-0016).
  */
-async function offerThePythonHalf(state: "missing-package" | "unusable", pythonPath: string): Promise<void> {
+async function reportCustomInterpreter(state: "missing-package" | "unusable", pythonPath: string): Promise<void> {
   if (askedAbout.has(pythonPath)) {
     return;
   }
   askedAbout.add(pythonPath);
 
-  if (state === "unusable") {
-    const picked = await vscode.window.showErrorMessage(
-      `Joint Editor: ${pythonPath} did not run, so no Joint Module can. Select an interpreter that works.`,
-      "Select Interpreter",
-      "Show Log",
-    );
-    if (picked === "Select Interpreter") {
-      await vscode.commands.executeCommand("python.setInterpreter");
-    } else if (picked === "Show Log") {
-      log.show();
-    }
-    return;
-  }
-
-  const picked = await vscode.window.showWarningMessage(
-    `Joint Editor: ${pythonPath} has no joint_editor installed, so nothing can Run. Install it there?`,
-    "Install",
+  const message =
+    state === "unusable"
+      ? `Joint Editor: ${pythonPath} did not run, so no Joint Module can run in it.`
+      : `Joint Editor: ${pythonPath} has no joint_editor, so no Joint Module can run in it. ` +
+        "Install it there yourself, or let Joint Editor use its own environment.";
+  const picked = await vscode.window.showErrorMessage(
+    message,
+    "Use Joint Editor's Environment",
     "Select Interpreter",
     "Show Log",
   );
-  if (picked === "Install") {
-    await installThePythonHalf(pythonPath);
+  if (picked === "Use Joint Editor's Environment") {
+    askedAbout.delete(pythonPath);
+    // `onDidChangeConfiguration` restarts the bridge and Runs again.
+    await vscode.workspace
+      .getConfiguration("jointEditor")
+      .update("environment", "managed", vscode.ConfigurationTarget.Workspace);
   } else if (picked === "Select Interpreter") {
+    askedAbout.delete(pythonPath);
     await vscode.commands.executeCommand("python.setInterpreter");
   } else if (picked === "Show Log") {
     log.show();
@@ -193,40 +247,56 @@ async function offerThePythonHalf(state: "missing-package" | "unusable", pythonP
 }
 
 /**
- * Installs the bundled wheels and, if that worked, Runs - so the answer to
- * "install it?" is the beams appearing, not a second prompt.
- *
- * Most of the wait is not the wheels: `compas_timber` comes from git
- * (ADR-0009), so this is a network install however small the archive is.
+ * Offers, once, to make the Managed Environment the workspace's selected
+ * interpreter - but only where the selected one cannot find `compas_timber`,
+ * which is when Pylance leaves the developer's joint covered in unresolved
+ * imports while it runs fine. A `compas_timber` developer whose interpreter
+ * has their own checkout is never asked to give it up.
  */
-async function installThePythonHalf(pythonPath: string): Promise<void> {
-  try {
-    await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: `Joint Editor: installing joint_editor into ${pythonPath}`,
-        cancellable: false,
-      },
-      async () => {
-        await installBundledWheels(pythonPath, extensionUri, log);
-      },
-    );
-  } catch (error) {
-    const picked = await vscode.window.showErrorMessage(
-      `Joint Editor: the install failed - ${(error as Error).message}`,
-      "Show Log",
-    );
-    if (picked === "Show Log") {
-      log.show();
-    }
+async function offerAsInterpreter(resource: vscode.Uri, managedPython: string): Promise<void> {
+  if (interpreterOffered || workspaceState.get(INTERPRETER_OFFER_KEY) === "never") {
     return;
   }
-
-  askedAbout.delete(pythonPath);
-  const active = vscode.window.activeTextEditor;
-  if (active) {
-    scheduleModuleRun(active.document);
+  interpreterOffered = true;
+  const selected = await selectedInterpreter(resource);
+  if (selected === managedPython || (await findsCompasTimber(selected, log))) {
+    return;
   }
+  const picked = await vscode.window.showInformationMessage(
+    "Joint Editor runs your joints in its own Python environment. The interpreter VS Code has selected has no " +
+      "compas_timber, so the imports in a Joint Module will not resolve in the editor. Select Joint Editor's " +
+      "environment for this workspace?",
+    "Select It",
+    "Not Now",
+    "Don't Ask Again",
+  );
+  if (picked === "Select It") {
+    await selectInterpreter(managedPython, resource);
+    log.info(`selected the managed environment's interpreter, ${managedPython}`);
+  } else if (picked === "Don't Ask Again") {
+    await workspaceState.update(INTERPRETER_OFFER_KEY, "never");
+  }
+}
+
+/**
+ * The interpreter that asks `joint_editor.outline` whether a file is a Joint
+ * Module. Any will do - it is stdlib-only and read from the bundled wheel -
+ * so this never builds the Managed Environment just to find out whether one
+ * is needed.
+ */
+async function interpreterForOutline(resource: vscode.Uri): Promise<string> {
+  const environment = await runEnvironment(resource);
+  if (environment.kind === "custom") {
+    return environment.pythonPath;
+  }
+  return managed.pythonIfReady() ?? (await selectedInterpreter(resource));
+}
+
+/** Drops the bridge, so the next Run starts one in whatever Environment is current. */
+function restartBridge(): void {
+  bridge?.dispose();
+  bridge = undefined;
+  originStatus.hide();
 }
 
 /**
@@ -240,14 +310,11 @@ async function installThePythonHalf(pythonPath: string): Promise<void> {
  * Fixture regardless, and that refusal is what reaches the developer.
  */
 async function newJointAt(target: vscode.Uri): Promise<void> {
-  const pythonPath = await resolvePythonPath(target);
-  const state = await interpreterState(pythonPath, log);
-  if (state !== "ready") {
-    // Asked for by name, so it gets an answer even if this interpreter was
-    // already offered the install once this session.
-    askedAbout.delete(pythonPath);
-    await offerThePythonHalf(state, pythonPath);
-    return;
+  let pythonPath: string;
+  try {
+    ({ pythonPath } = await pythonForRuns(target));
+  } catch {
+    return; // already reported
   }
 
   const args = ["-m", "joint_editor.cli", "new", target.fsPath, "--fixture-suffix", fixtureSuffix(target)];
@@ -553,7 +620,7 @@ async function runIfJointModule(document: vscode.TextDocument): Promise<void> {
     return;
   }
   const suffix = fixtureSuffix(document.uri);
-  const pythonPath = await resolvePythonPath(document.uri);
+  const pythonPath = await interpreterForOutline(document.uri);
   if (!(await jointModules.check(document, pythonPath, suffix))) {
     return;
   }
@@ -582,6 +649,8 @@ export function activate(context: vscode.ExtensionContext): void {
   diagnostics = vscode.languages.createDiagnosticCollection("jointEditor");
   extensionUri = context.extensionUri;
   jointModules = new JointModules(log, extensionUri, context.extensionMode === vscode.ExtensionMode.Development);
+  managed = new ManagedEnvironment(context.globalStorageUri, extensionUri, log);
+  workspaceState = context.workspaceState;
   originStatus = vscode.window.createStatusBarItem("jointEditor.compasTimber", vscode.StatusBarAlignment.Right, 100);
   originStatus.name = "Joint Editor: compas_timber";
   originStatus.command = "jointEditor.showLog";
@@ -617,11 +686,26 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("jointEditor.installPythonHalf", async () => {
-      const editor = vscode.window.activeTextEditor;
-      const resource = editor ? editor.document.uri : vscode.workspace.workspaceFolders?.[0]?.uri;
-      const pythonPath = await resolvePythonPath(resource ?? vscode.Uri.file(process.cwd()));
-      await installThePythonHalf(pythonPath);
+    vscode.commands.registerCommand("jointEditor.rebuildEnvironment", async () => {
+      // Its interpreter is about to be deleted out from under it.
+      restartBridge();
+      try {
+        await managed.rebuild();
+      } catch (error) {
+        void reportManagedFailure(error as Error, true);
+        return;
+      }
+      rerunActive();
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("jointEditor.environment") || event.affectsConfiguration("jointEditor.pythonPath")) {
+        log.info("environment settings changed; restarting the bridge");
+        restartBridge();
+        rerunActive();
+      }
     }),
   );
 

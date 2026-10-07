@@ -37,8 +37,8 @@
         "category": "Joint Editor"
       },
       {
-        "command": "jointEditor.installPythonHalf",
-        "title": "Install the Python Half into the Selected Interpreter",
+        "command": "jointEditor.rebuildEnvironment",
+        "title": "Rebuild Its Python Environment",
         "category": "Joint Editor"
       }
     ],
@@ -74,10 +74,21 @@
           "description": "Where the viewport opens after the first Run. Exactly one opens, wherever this points.",
           "scope": "resource"
         },
+        "jointEditor.environment": {
+          "type": "string",
+          "enum": ["managed", "custom"],
+          "default": "managed",
+          "enumDescriptions": [
+            "Joint Editor's own environment, built on first use with a pinned compas_timber. Nothing to install.",
+            "An interpreter of yours - `jointEditor.pythonPath`, or the one selected in VS Code - typically with an editable compas_timber. It must have joint_editor installed; Joint Editor never installs into it."
+          ],
+          "markdownDescription": "Which Python environment Joint Modules run in, and so which `compas_timber` they run against. The status bar always shows which one that is.",
+          "scope": "resource"
+        },
         "jointEditor.pythonPath": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Interpreter used to run `joint_editor.server`, overriding the one selected via the Python extension. It must have both `joint_editor` and your working copy of `compas_timber` installed. Supports `${workspaceFolder}`. Leave empty to use the Python extension's selection.",
+          "markdownDescription": "With `#jointEditor.environment#` set to `custom`: the interpreter to run Joint Modules in, overriding the one selected in VS Code. Supports `${workspaceFolder}`. Ignored in the managed environment.",
           "scope": "resource"
         },
         "jointEditor.host": {

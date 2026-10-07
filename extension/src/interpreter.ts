@@ -1,9 +1,13 @@
 /**
- * The Worker must inherit the interpreter selected in VS Code (PRD user
- * story 6, ADR-0005) - not a pinned or bundled one - so it runs against the
- * developer's own working copy of `compas_timber`. The Python extension
- * (`ms-python.python`) already owns interpreter selection; this just reads
- * its choice rather than inventing a second one.
+ * Which Environment a Joint Module runs in (ADR-0016): the Managed one this
+ * extension builds, unless the developer opts into a Custom one - an
+ * interpreter of their own, typically holding an editable `compas_timber`.
+ *
+ * Kept apart from "the interpreter selected in VS Code", which is Pylance's
+ * and the Python extension's business and only becomes the Run's when the
+ * developer says so. ADR-0005 used to make the two the same thing; that is
+ * what let an install into the selected interpreter replace an editable
+ * `compas_timber` there.
  */
 import * as vscode from "vscode";
 
@@ -11,7 +15,12 @@ interface PythonExtensionApi {
   settings: {
     getExecutionDetails(resource?: vscode.Uri): { execCommand: string[] | undefined };
   };
+  environments?: {
+    updateActiveEnvironmentPath(environment: string, resource?: vscode.WorkspaceFolder | vscode.Uri): Promise<void>;
+  };
 }
+
+export type RunEnvironment = { kind: "managed" } | { kind: "custom"; pythonPath: string };
 
 /**
  * `${workspaceFolder}` is expanded by VS Code in launch.json and tasks.json,
@@ -26,29 +35,55 @@ function expandWorkspaceFolder(value: string, resource: vscode.Uri): string {
   return value.replace(/\$\{workspaceFolder\}/g, folder.uri.fsPath);
 }
 
-export async function resolvePythonPath(resource: vscode.Uri): Promise<string> {
-  // An explicit override wins over everything. The Python extension cannot
-  // always resolve an interpreter - a window with no folder open being the
-  // usual case - and without an escape hatch there is then no way to tell
-  // the bridge which Python to use, and no diagnosis for why it won't start.
-  const override = vscode.workspace.getConfiguration("jointEditor", resource).get<string>("pythonPath");
-  if (override) {
-    return expandWorkspaceFolder(override, resource);
+async function pythonExtensionApi(): Promise<PythonExtensionApi | undefined> {
+  const extension = vscode.extensions.getExtension<PythonExtensionApi>("ms-python.python");
+  if (!extension) {
+    return undefined;
   }
+  return extension.isActive ? extension.exports : await extension.activate();
+}
 
-  const pythonExtension = vscode.extensions.getExtension<PythonExtensionApi>("ms-python.python");
-  if (pythonExtension) {
-    const api = pythonExtension.isActive ? pythonExtension.exports : await pythonExtension.activate();
-    const execCommand = api?.settings?.getExecutionDetails?.(resource)?.execCommand;
-    if (execCommand && execCommand.length > 0) {
-      return execCommand[0];
-    }
+/** The interpreter the Python extension has selected for `resource`. */
+export async function selectedInterpreter(resource: vscode.Uri): Promise<string> {
+  const execCommand = (await pythonExtensionApi())?.settings?.getExecutionDetails?.(resource)?.execCommand;
+  if (execCommand && execCommand.length > 0) {
+    return execCommand[0];
   }
-
   const configured = vscode.workspace.getConfiguration("python", resource).get<string>("defaultInterpreterPath");
-  if (configured) {
-    return configured;
-  }
+  return configured || "python3";
+}
 
-  return "python3";
+/**
+ * Makes `pythonPath` the selected interpreter for `resource`'s workspace, so
+ * Pylance resolves imports against the same environment the Runs use.
+ */
+export async function selectInterpreter(pythonPath: string, resource: vscode.Uri): Promise<void> {
+  const environments = (await pythonExtensionApi())?.environments;
+  const folder = vscode.workspace.getWorkspaceFolder(resource);
+  if (environments) {
+    await environments.updateActiveEnvironmentPath(pythonPath, folder ?? resource);
+    return;
+  }
+  await vscode.workspace
+    .getConfiguration("python", resource)
+    .update(
+      "defaultInterpreterPath",
+      pythonPath,
+      folder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Global,
+    );
+}
+
+export function runEnvironment(resource: vscode.Uri): Promise<RunEnvironment> {
+  const config = vscode.workspace.getConfiguration("jointEditor", resource);
+  if (config.get<string>("environment", "managed") !== "custom") {
+    return Promise.resolve({ kind: "managed" });
+  }
+  // Named outright, or else whatever VS Code has selected. The setting is
+  // also the escape hatch for a window where the Python extension cannot
+  // resolve an interpreter at all - one with no folder open, usually.
+  const named = config.get<string>("pythonPath");
+  if (named) {
+    return Promise.resolve({ kind: "custom", pythonPath: expandWorkspaceFolder(named, resource) });
+  }
+  return selectedInterpreter(resource).then((pythonPath) => ({ kind: "custom", pythonPath }));
 }

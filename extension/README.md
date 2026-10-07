@@ -6,21 +6,17 @@ browser viewport as you type.
 
 ## Before it can do anything
 
-The extension is the thin half. The Runs happen in a Python process it
-spawns from the interpreter you have selected, so `joint_editor` has to be
-installed *there* — next to the `compas_timber` you're developing against,
-which is the whole point of running in your interpreter rather than one of
-ours.
+Nothing. The Runs happen in a Python process the extension starts, and the
+first time you open a Joint Module it sets up the environment for that
+itself: it fetches [uv](https://docs.astral.sh/uv/), and with it Python and a
+pinned `compas_timber`, into its own storage. That needs the network and a
+few minutes, once. The status bar then always says which `compas_timber`
+your joints run against.
 
-You don't have to go and do that yourself. Open a Joint Module with an
-interpreter that lacks it and the extension offers to install it, from
-wheels it carries; **Joint Editor: Install the Python Half into the Selected
-Interpreter** does the same thing on demand. Either way it installs into the
-interpreter VS Code has selected — the Python extension picks that, or
-`jointEditor.pythonPath` names it outright.
-
-The install needs the network and `git`: most of what it pulls is
-`compas_timber`, which comes from git rather than PyPI.
+Working on `compas_timber` itself, and want your own checkout to be the one
+that runs? Set `jointEditor.environment` to `custom` and point
+`jointEditor.pythonPath` at an interpreter that has it and `joint_editor`
+installed. The extension never installs into that one.
 
 ## Then
 

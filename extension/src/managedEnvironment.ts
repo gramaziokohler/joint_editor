@@ -1,0 +1,282 @@
+/**
+ * The Managed Environment (ADR-0016): the Python environment this extension
+ * owns and, by default, runs every Joint Module in. Built with uv from what
+ * the .vsix ships in `vendor/` - pinned requirements exported from the
+ * repo's `uv.lock`, the two `joint_editor` wheels, and a Python version - so
+ * which `compas_timber` a Run uses is decided by the extension's release,
+ * not by whatever the developer's interpreter happens to hold.
+ *
+ * One environment per shipped bundle, named by a hash of it: an extension
+ * update that changes any pinned version gets a fresh environment, and one
+ * that changes none reuses the last. Built where it will live, and only
+ * marked ready once the last step has succeeded - a venv records absolute
+ * paths, so building elsewhere and moving it in is not an option.
+ */
+import * as cp from "child_process";
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
+import * as vscode from "vscode";
+import { Logger } from "./log";
+import { bundledWheels } from "./pythonPackage";
+import { ensureUv } from "./uv";
+
+const READY_MARKER = ".joint-editor-ready";
+
+// Another window building the same environment holds this; how long before
+// a lock left by a window that died mid-build is taken over.
+const STALE_LOCK_MS = 20 * 60_000;
+const LOCK_POLL_MS = 2_000;
+
+interface Bundle {
+  requirements: string;
+  wheels: string[];
+  python: string;
+  id: string;
+}
+
+function readBundle(extensionUri: vscode.Uri): Bundle | undefined {
+  const vendor = path.join(extensionUri.fsPath, "vendor");
+  const requirements = path.join(vendor, "requirements.txt");
+  const manifest = path.join(vendor, "environment.json");
+  const wheels = bundledWheels(extensionUri).sort();
+  if (!fs.existsSync(requirements) || !fs.existsSync(manifest) || wheels.length === 0) {
+    return undefined;
+  }
+  const hash = crypto.createHash("sha256");
+  for (const file of [requirements, manifest, ...wheels]) {
+    hash.update(fs.readFileSync(file));
+  }
+  const { python } = JSON.parse(fs.readFileSync(manifest, "utf8")) as { python: string };
+  return { requirements, wheels, python, id: hash.digest("hex").slice(0, 16) };
+}
+
+function pythonIn(environment: string): string {
+  return process.platform === "win32"
+    ? path.join(environment, "Scripts", "python.exe")
+    : path.join(environment, "bin", "python");
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export class ManagedEnvironment {
+  private building: Promise<string> | undefined;
+  // A build that failed stays failed until asked again, rather than being
+  // retried by the next debounced Run every 300 ms.
+  private failure: Error | undefined;
+
+  constructor(
+    private readonly storage: vscode.Uri,
+    private readonly extensionUri: vscode.Uri,
+    private readonly log: Logger,
+  ) {}
+
+  private get root(): string {
+    return path.join(this.storage.fsPath, "environments");
+  }
+
+  /** The environment's interpreter if it is already built, without building it. */
+  pythonIfReady(): string | undefined {
+    const bundle = readBundle(this.extensionUri);
+    if (!bundle) {
+      return undefined;
+    }
+    const environment = path.join(this.root, bundle.id);
+    return fs.existsSync(path.join(environment, READY_MARKER)) ? pythonIn(environment) : undefined;
+  }
+
+  /** The environment's interpreter, building the environment first if it has to. */
+  ensure(): Promise<string> {
+    if (this.failure) {
+      return Promise.reject(this.failure);
+    }
+    const ready = this.pythonIfReady();
+    if (ready) {
+      return Promise.resolve(ready);
+    }
+    if (!this.building) {
+      this.building = this.buildWithProgress()
+        .catch((error: Error) => {
+          this.failure = error;
+          throw error;
+        })
+        .finally(() => {
+          this.building = undefined;
+        });
+    }
+    return this.building;
+  }
+
+  /** Throws away the environment for this bundle and builds it again. */
+  async rebuild(): Promise<string> {
+    this.failure = undefined;
+    const bundle = readBundle(this.extensionUri);
+    if (bundle) {
+      fs.rmSync(path.join(this.root, bundle.id), { recursive: true, force: true });
+    }
+    return this.ensure();
+  }
+
+  /** Lets the next `ensure()` try again after a failed build. */
+  forgetFailure(): void {
+    this.failure = undefined;
+  }
+
+  private buildWithProgress(): Promise<string> {
+    return Promise.resolve(
+      vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: "Joint Editor: setting up its Python environment",
+          cancellable: false,
+        },
+        (progress) => this.build((message) => progress.report({ message })),
+      ),
+    );
+  }
+
+  private async build(report: (message: string) => void): Promise<string> {
+    const bundle = readBundle(this.extensionUri);
+    if (!bundle) {
+      throw new Error(
+        "this build of the extension carries no environment to install - run `npm run package` to make one that does",
+      );
+    }
+    fs.mkdirSync(this.root, { recursive: true });
+    const environment = path.join(this.root, bundle.id);
+    const lock = `${environment}.lock`;
+
+    if (!(await this.acquire(lock, environment, report))) {
+      // Another window finished it while this one waited.
+      return pythonIn(environment);
+    }
+    // A slow network can make a build outlast STALE_LOCK_MS; touching the
+    // lock is what tells a waiting window this one is still at it.
+    const heartbeat = setInterval(() => {
+      const now = new Date();
+      fs.utimesSync(lock, now, now);
+    }, 60_000);
+    try {
+
+      report("downloading uv");
+      const uv = await ensureUv(this.storage, this.log);
+      fs.rmSync(environment, { recursive: true, force: true });
+
+      report(`fetching Python ${bundle.python}`);
+      await this.uv(uv, ["venv", "--no-config", "--python", bundle.python, environment]);
+      const python = pythonIn(environment);
+
+      report("installing compas_timber and its dependencies - a few minutes, the first time only");
+      await this.uv(uv, ["pip", "sync", "--no-config", "--python", python, bundle.requirements]);
+
+      report("installing joint_editor");
+      // Without dependencies: everything they need is already in from the
+      // pinned requirements, which is what keeps `compas_timber` at the
+      // commit the lock holds rather than wherever the wheel's own
+      // requirement would resolve today.
+      await this.uv(uv, ["pip", "install", "--no-config", "--no-deps", "--python", python, ...bundle.wheels]);
+
+      fs.writeFileSync(path.join(environment, READY_MARKER), `${new Date().toISOString()}\n`);
+      this.log.info(`managed environment ready at ${environment}`);
+      this.removeOthers(bundle.id);
+      return python;
+    } finally {
+      clearInterval(heartbeat);
+      fs.rmSync(lock, { force: true });
+    }
+  }
+
+  /**
+   * Takes the build lock for `environment`, waiting while another window
+   * holds it. False if that window finished the environment instead - in
+   * which case there is nothing to build and no lock to release.
+   */
+  private async acquire(lock: string, environment: string, report: (message: string) => void): Promise<boolean> {
+    for (;;) {
+      if (fs.existsSync(path.join(environment, READY_MARKER))) {
+        return false;
+      }
+      try {
+        fs.writeFileSync(lock, String(process.pid), { flag: "wx" });
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+          throw error;
+        }
+      }
+      let age = 0;
+      try {
+        age = Date.now() - fs.statSync(lock).mtimeMs;
+      } catch {
+        continue; // released between the two calls
+      }
+      if (age > STALE_LOCK_MS) {
+        this.log.warn(`taking over a stale environment build lock (${Math.round(age / 1000)}s old)`);
+        fs.rmSync(lock, { force: true });
+        continue;
+      }
+      report("waiting for another window that is setting it up");
+      await sleep(LOCK_POLL_MS);
+    }
+  }
+
+  private removeOthers(keep: string): void {
+    for (const name of fs.readdirSync(this.root)) {
+      if (name === keep || name.endsWith(".lock")) {
+        continue;
+      }
+      try {
+        fs.rmSync(path.join(this.root, name), { recursive: true, force: true });
+        this.log.info(`removed an older managed environment, ${name}`);
+      } catch (error) {
+        // Most likely still in use by another window running an older
+        // version of the extension; the next update cleans it up.
+        this.log.debug(`could not remove ${name}: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  private uv(uv: string, args: string[]): Promise<void> {
+    this.log.info(`uv ${args.join(" ")}`);
+    // `VIRTUAL_ENV` from whatever launched VS Code would otherwise be a
+    // second opinion on which environment to install into.
+    const env = { ...process.env };
+    delete env.VIRTUAL_ENV;
+    return new Promise((resolve, reject) => {
+      const child = cp.spawn(uv, args, { cwd: this.storage.fsPath, env });
+      const tail: string[] = [];
+      const record = (line: string): void => {
+        if (line.trim()) {
+          this.log.info(`[uv] ${line}`);
+          tail.push(line.trim());
+          tail.splice(0, Math.max(0, tail.length - 3));
+        }
+      };
+      // Chunks arrive cut anywhere, not at line ends; each stream keeps the
+      // unfinished end of its last chunk until the rest of the line arrives.
+      const lines = (stream: NodeJS.ReadableStream): (() => void) => {
+        let rest = "";
+        stream.on("data", (chunk: Buffer) => {
+          const parts = (rest + chunk.toString()).split(/\r?\n/);
+          rest = parts.pop() ?? "";
+          parts.forEach(record);
+        });
+        return () => record(rest);
+      };
+      const flushOut = lines(child.stdout);
+      const flushErr = lines(child.stderr);
+      child.on("error", reject);
+      child.on("close", (code) => {
+        flushOut();
+        flushErr();
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new Error(tail.join(" ") || `uv ${args[0]} exited with code ${code}`));
+        }
+      });
+    });
+  }
+}

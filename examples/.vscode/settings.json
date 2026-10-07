@@ -4,9 +4,13 @@
   // joint folder, so it needs an interpreter that has *both* `joint_editor`
   // and `compas_timber` in it - which is the repo's own .venv, one level up.
   //
-  // `jointEditor.pythonPath` is what the extension actually uses; the Python
-  // extension setting below just keeps this window's own Python tooling
-  // (Pylance, the status bar) pointed at the same place.
+  // A Custom Environment rather than the Managed one (ADR-0016): what is
+  // being worked on here is joint_editor itself, so the Runs have to use the
+  // editable install in that .venv, not the wheels the extension last
+  // vendored. `jointEditor.pythonPath` is what the extension actually uses;
+  // the Python extension setting below just keeps this window's own Python
+  // tooling (Pylance, the status bar) pointed at the same place.
+  "jointEditor.environment": "custom",
   "jointEditor.pythonPath": "${workspaceFolder}/../.venv/bin/python",
   "python.defaultInterpreterPath": "${workspaceFolder}/../.venv/bin/python",
 

@@ -1,13 +1,11 @@
 /**
- * The .vsix carries the Python half as wheels (scripts/vendor-wheels.mjs),
- * because an installed extension has no repository behind it - and without
- * `joint_editor` in the interpreter it selects, there is no bridge, no
- * Worker and no viewport, only a silence this module exists to break.
+ * The Python half as the .vsix carries it (scripts/vendor-wheels.mjs), and
+ * what an interpreter says about whether it can run it.
  *
- * The wheels are installed *into the interpreter VS Code has selected*,
- * never into one of ours: ADR-0005 is that a Joint Module runs against the
- * developer's own working copy of `compas_timber`, and an interpreter we
- * shipped would be a different `compas_timber`.
+ * The wheels go into the Managed Environment (managedEnvironment.ts) and are
+ * read by `joint_editor.outline` (jointModules.ts) - never installed into an
+ * interpreter this extension does not own (ADR-0016). A Custom Environment
+ * missing `joint_editor` is reported, not repaired.
  */
 import * as cp from "child_process";
 import * as fs from "fs";
@@ -75,44 +73,12 @@ export function bundledWheels(extensionUri: vscode.Uri): string[] {
 }
 
 /**
- * Installs the wheels the .vsix carries into `pythonPath`.
- *
- * Both wheels go in one command, so pip satisfies `joint-editor-debug` from
- * the file beside it rather than looking for a name no index carries. The
- * rest of the dependency tree does come off the network - `compas_timber`
- * from git (ADR-0009), which is the slow part and the part that needs `git`
- * on the machine.
+ * Whether `pythonPath` can find `compas_timber` - which decides whether
+ * Pylance, reading that interpreter, can resolve the imports in a Joint
+ * Module. Found, not imported: this is asked on a path where nothing else
+ * would pay for the import.
  */
-export async function installBundledWheels(
-  pythonPath: string,
-  extensionUri: vscode.Uri,
-  log: Logger,
-): Promise<void> {
-  const wheels = bundledWheels(extensionUri);
-  if (wheels.length === 0) {
-    throw new Error("this build of the extension carries no wheels - run `npm run package` to make one that does");
-  }
-
-  // A venv made by `uv venv` - which is what this project's own README tells
-  // you to make - has no pip in it at all. So ask, and fall back to uv,
-  // which can install into an interpreter it did not create.
-  const pip = await attempt(pythonPath, ["-m", "pip", "--version"], log);
-  const [command, args] =
-    pip.code === 0
-      ? [pythonPath, ["-m", "pip", "install", "--upgrade", ...wheels]]
-      : ["uv", ["pip", "install", "--python", pythonPath, "--upgrade", ...wheels]];
-
-  log.info(`installing the Python half: ${command} ${args.join(" ")}`);
-  const installed = await attempt(command, args, log);
-  if (installed.spawnFailed && command === "uv") {
-    throw new Error(
-      `${pythonPath} has no pip, and uv is not on PATH either - so there is nothing here that can install into it. ` +
-        "Install uv (https://docs.astral.sh/uv/), or select an interpreter that has pip.",
-    );
-  }
-  if (installed.code !== 0) {
-    log.error(`install failed:\n${installed.output}`);
-    throw new Error(installed.output.split("\n").slice(-3).join(" ").trim() || "the install command failed");
-  }
-  log.info(`installed:\n${installed.output}`);
+export async function findsCompasTimber(pythonPath: string, log: Logger): Promise<boolean> {
+  const probe = "import importlib.util, sys; sys.exit(importlib.util.find_spec('compas_timber') is None)";
+  return (await attempt(pythonPath, ["-c", probe], log)).code === 0;
 }
