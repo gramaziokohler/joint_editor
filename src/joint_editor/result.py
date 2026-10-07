@@ -30,10 +30,17 @@ class SyntaxFailure:
 
 @dataclass(frozen=True)
 class LoadFailure:
-    """An exception was raised while the Joint Module's classes were being defined."""
+    """An exception escaped the Joint Module's own code, so the Run produced no geometry.
+
+    Raised while its classes were being defined, or later - constructing
+    the joint, or processing it - from code it supplies. `line` is the line
+    in the module the exception came out of, where the traceback passes
+    through it at all.
+    """
 
     message: str
     traceback: str
+    line: int | None = None
 
 
 @dataclass(frozen=True)

@@ -77,6 +77,18 @@ class MyLButtJoint(LButtJoint):
     assert [_mesh_signature(b.mesh) for b in baseline.beams] == [_mesh_signature(b.mesh) for b in after.beams]
 
 
+def test_starting_up_does_not_count_against_the_leash():
+    # A leash shorter than an interpreter takes to start: if starting counted,
+    # every fresh Worker would be killed before its first Run - and so would
+    # every replacement, for good. The warm-up is what keeps the first Run's
+    # own share of it short too.
+    with Worker(timeout=0.3) as worker:
+        result = worker.run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    assert result.load_failure is None
+    assert all(beam.live for beam in result.beams)
+
+
 def test_a_hang_is_cut_short_and_reported_as_worker_death():
     with Worker() as worker:
         worker.run(T_BUTT_JOINT_SOURCE, t_fixture())  # pay the import cost before timing the hang

@@ -227,7 +227,7 @@ def run(
     except (NoJointClassFoundError, AmbiguousJointClassError):
         raise
     except Exception as exc:  # noqa: BLE001 - any failure in the developer's module is a LoadFailure
-        return _stale_result(fixture, LoadFailure(message=str(exc), traceback=traceback.format_exc()))
+        return _stale_result(fixture, _failure_from(exc, filename))
 
     # A Fixture that names no Role Bindings - every Stock Fixture - gets
     # them guessed from the class it has just been matched with. Before
@@ -235,6 +235,28 @@ def run(
     if not fixture.role_bindings:
         fixture = replace(fixture, role_bindings=guess_role_bindings(joint_class, len(fixture.beams)))
 
+    try:
+        return _run_joint(joint_class, fixture, collector)
+    except Exception as exc:  # noqa: BLE001 - the developer's own code raised; a diagnostic, not a bridge error
+        return _stale_result(fixture, _failure_from(exc, filename))
+
+
+def _failure_from(exc: Exception, filename: str) -> LoadFailure:
+    """`exc` as a failure the editor can put on a line of the module.
+
+    The innermost frame in the module itself, so an exception raised deep
+    inside `compas_timber` still points at the line of the developer's that
+    led there.
+    """
+    line = None
+    for frame in traceback.extract_tb(exc.__traceback__):
+        if frame.filename == filename:
+            line = frame.lineno
+    return LoadFailure(message=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(), line=line)
+
+
+def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) -> RunResult:
+    """The part of a Run after the class has loaded: build the model, join, and read the beams back."""
     model = TimberModel()
     beams = [Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height) for spec in fixture.beams]
     for beam in beams:

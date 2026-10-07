@@ -456,3 +456,22 @@ class MyTButtJoint(TButtJoint):
     result = run(source, t_fixture(), probe=Probe(name="wordy", line=_probe_line(source, "wordy")))
 
     assert len(result.probes[0].value) == REPR_LIMIT
+
+
+def test_an_exception_from_the_joints_own_code_is_a_failure_on_its_line_not_a_raise():
+    # A typo in `__init__` raises only once the Run constructs the joint -
+    # after the module has loaded fine - and is still the developer's to fix.
+    source = """from compas_timber.connections import TButtJoint
+
+
+class MyTButtJoint(TButtJoint):
+    def __init__(self, main_beam=None, cross_beam=None, **kwargs):
+        super().__init__(main_beam=main_beam, cross_beam=cross_beam, **kwargs)
+        self.side = ref_dside_index
+"""
+    result = run(source, t_fixture(), filename="my_joint.py")
+
+    assert isinstance(result.load_failure, LoadFailure)
+    assert result.load_failure.message == "NameError: name 'ref_dside_index' is not defined"
+    assert result.load_failure.line == 7
+    assert all(not beam.live for beam in result.beams)

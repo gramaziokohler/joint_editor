@@ -241,6 +241,9 @@ class Bridge:
         logger.info("bridge starting (host=%s port=%s open_browser=%s)", host, port, open_browser)
         self._wire = wire
         self._worker = Worker(timeout=LIVE_LOOP_TIMEOUT)
+        # Now rather than on the first Run, so its imports happen while the
+        # viewer comes up and the extension asks for that Run.
+        self._worker.start()
         # The viewport draws the geometry; the panel says what the geometry
         # *is*. Both are served on the same port, and both are decided here
         # rather than in the browser - same split as everything else in this
