@@ -17,6 +17,7 @@
     "cross_beam": 1
   },
   "params": {
-    "setback": 0.0
+    "setback": 0.0,
+    "pocket_depth": 20.0
   }
 }
