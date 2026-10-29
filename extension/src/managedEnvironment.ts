@@ -168,15 +168,40 @@ export class ManagedEnvironment {
       await this.uv(uv, ["venv", "--no-config", "--python", bundle.python, environment]);
       const python = pythonIn(environment);
 
+      // Bytecode now rather than on first import: otherwise the first bridge
+      // and the first Worker compile the same few thousand modules while the
+      // developer waits for a viewport.
       report("installing compas_timber and its dependencies - a few minutes, the first time only");
-      await this.uv(uv, ["pip", "sync", "--no-config", "--python", python, bundle.requirements]);
+      await this.uv(uv, ["pip", "sync", "--no-config", "--compile-bytecode", "--python", python, bundle.requirements]);
 
       report("installing joint_editor");
       // Without dependencies: everything they need is already in from the
       // pinned requirements, which is what keeps `compas_timber` at the
       // commit the lock holds rather than wherever the wheel's own
       // requirement would resolve today.
-      await this.uv(uv, ["pip", "install", "--no-config", "--no-deps", "--python", python, ...bundle.wheels]);
+      await this.uv(uv, [
+        "pip",
+        "install",
+        "--no-config",
+        "--no-deps",
+        "--compile-bytecode",
+        "--python",
+        python,
+        ...bundle.wheels,
+      ]);
+
+      // A fresh environment's first Run is slow however it was installed -
+      // macOS checks each native library the first time it loads, OCCT
+      // above all - so it is paid here, behind this notification, rather
+      // than by the first Joint Module opened (`joint_editor.warm`).
+      report("preparing the first run");
+      try {
+        await this.spawnLogged(python, ["-m", "joint_editor.warm"], "py");
+      } catch (error) {
+        // Not a reason to fail the build: whatever went wrong will go wrong
+        // again on the first Run, which reports it far better than this can.
+        this.log.warn(`warming the environment failed: ${(error as Error).message}`);
+      }
 
       fs.writeFileSync(path.join(environment, READY_MARKER), `${new Date().toISOString()}\n`);
       this.log.info(`managed environment ready at ${environment}`);
@@ -240,16 +265,21 @@ export class ManagedEnvironment {
 
   private uv(uv: string, args: string[]): Promise<void> {
     this.log.info(`uv ${args.join(" ")}`);
+    return this.spawnLogged(uv, args, "uv");
+  }
+
+  /** Runs `command` to completion, its output logged a line at a time under `tag`. */
+  private spawnLogged(command: string, args: string[], tag: string): Promise<void> {
     // `VIRTUAL_ENV` from whatever launched VS Code would otherwise be a
     // second opinion on which environment to install into.
     const env = { ...process.env };
     delete env.VIRTUAL_ENV;
     return new Promise((resolve, reject) => {
-      const child = cp.spawn(uv, args, { cwd: this.storage.fsPath, env });
+      const child = cp.spawn(command, args, { cwd: this.storage.fsPath, env });
       const tail: string[] = [];
       const record = (line: string): void => {
         if (line.trim()) {
-          this.log.info(`[uv] ${line}`);
+          this.log.info(`[${tag}] ${line}`);
           tail.push(line.trim());
           tail.splice(0, Math.max(0, tail.length - 3));
         }
@@ -274,7 +304,7 @@ export class ManagedEnvironment {
         if (code === 0) {
           resolve();
         } else {
-          reject(new Error(tail.join(" ") || `uv ${args[0]} exited with code ${code}`));
+          reject(new Error(tail.join(" ") || `${path.basename(command)} ${args[0]} exited with code ${code}`));
         }
       });
     });

@@ -27,6 +27,7 @@ class _FakeConnection:
         self.calls: list[tuple] = []
         self.tags: list = []
         self.hidden: list = []
+        self.removed: list = []
         self.shown: list = []
         self.hidden_tags: list = []
         self.shown_tags: list = []
@@ -47,6 +48,9 @@ class _FakeConnection:
 
     def show_geometry(self, geometry):
         self.shown.append(geometry)
+
+    def remove_object(self, geometry):
+        self.removed.append(geometry)
 
     def hide_tag(self, tag):
         self.hidden_tags.append(tag)
@@ -137,11 +141,15 @@ def test_every_ref_side_is_drawn_as_three_axis_lines_and_one_tag():
     assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
 
 
-def test_a_second_live_run_hides_the_first_runs_mesh():
+def test_a_second_live_run_removes_the_first_runs_mesh():
     """Otherwise the live loop looks frozen: `add_geometry` needs a unique
-    GUID and every Run builds a fresh mesh, so without hiding the old one
-    each edit stacks another copy of the beam into the scene and the new
-    geometry is buried inside the previous one."""
+    GUID and every Run builds a fresh mesh, so without taking the old one
+    away each edit stacks another copy of the beam into the scene and the
+    new geometry is buried inside the previous one.
+
+    Removed rather than hidden: a hidden object stays in the viewer's scene
+    and in the state it replays to every page that connects, so a session
+    of keystrokes would leave thousands of them behind."""
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
     first, second = _mesh(), _mesh()
@@ -149,12 +157,13 @@ def test_a_second_live_run_hides_the_first_runs_mesh():
     viewport.push(RunResult(beams=(BeamResult(mesh=first, role="main_beam", live=True),)))
     viewport.push(RunResult(beams=(BeamResult(mesh=second, role="main_beam", live=True),)))
 
-    assert connection.hidden == [connection.calls[0][0]]
+    assert connection.removed == [connection.calls[0][0]]
+    assert connection.hidden == []
 
 
-def test_a_ghosted_mesh_is_not_hidden_by_its_own_push():
-    """Ghosting re-sends the same object under a new material, so hiding it
-    as 'the previous Run's mesh' would blank the beam it is meant to dim."""
+def test_a_ghosted_mesh_is_not_removed_by_its_own_push():
+    """Ghosting re-sends the same object under a new material, so removing
+    it as 'the previous Run's mesh' would blank the beam it is meant to dim."""
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
     mesh = _mesh()
@@ -163,10 +172,10 @@ def test_a_ghosted_mesh_is_not_hidden_by_its_own_push():
     viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False),)))
 
     assert connection.calls[-1][1] == GHOST_MATERIAL
-    assert connection.hidden == []
+    assert connection.removed == []
 
 
-def test_a_second_run_hides_the_first_runs_ref_side_frames():
+def test_a_second_run_replaces_the_first_runs_ref_side_frames():
     """3 axis lines x 6 sides per beam accumulate faster than anything else
     on screen."""
     connection = _FakeConnection()
@@ -178,9 +187,11 @@ def test_a_second_run_hides_the_first_runs_ref_side_frames():
 
     viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
 
+    # Tags can only be hidden: compas_threejs has no call that removes one
+    # (ADR-0009).
     assert connection.hidden_tags == tags_after_first
     for line in lines_after_first:
-        assert any(line is hidden for hidden in connection.hidden)
+        assert any(line is removed for removed in connection.removed)
 
 
 def test_ref_sides_are_drawn_even_for_a_stale_beam_with_no_mesh():
@@ -246,7 +257,7 @@ def test_a_label_emitted_twice_yields_two_marks_not_one():
     assert [tag.text for tag in connection.tags] == ["loop", "loop"]
 
 
-def test_a_mark_absent_from_a_run_is_hidden_not_left_lingering():
+def test_a_mark_absent_from_a_run_is_removed_not_left_lingering():
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
     first_mark = DebugMark(label="only-in-first-run", geometry=Point(0, 0, 0))
@@ -254,8 +265,8 @@ def test_a_mark_absent_from_a_run_is_hidden_not_left_lingering():
     viewport.push(RunResult(beams=(), debug_marks=(first_mark,)))
     viewport.push(RunResult(beams=(), debug_marks=()))  # the branch that drew it wasn't taken this time
 
-    assert first_mark.geometry in connection.hidden
-    assert first_mark.geometry not in connection.shown  # never explicitly re-shown, just left hidden
+    assert first_mark.geometry in connection.removed
+    assert first_mark.geometry not in connection.shown
 
 
 def test_hide_debug_marks_hides_only_debug_marks_not_beam_or_ref_side_geometry():

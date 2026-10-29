@@ -11,6 +11,7 @@ import * as cp from "child_process";
 import * as readline from "readline";
 import * as vscode from "vscode";
 import { Logger } from "./log";
+import { PanelCommand } from "./viewer";
 
 export interface RunRequest {
   modulePath: string;
@@ -145,7 +146,7 @@ export class PythonBridge implements vscode.Disposable {
       clearTimeout(startupTimer);
       const error = new Error(
         `joint-editor bridge process exited (code=${code}, signal=${signal}). ` +
-          `Is 'joint_editor' installed in the interpreter selected in VS Code (${pythonPath})?`,
+          `Is 'joint_editor' installed in ${pythonPath}?`,
       );
       // A no-op once `ready` has settled; the message only reaches anyone
       // when the process died before ever announcing itself.
@@ -251,17 +252,32 @@ export class PythonBridge implements vscode.Disposable {
     });
   }
 
-  private send(cmd: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  /**
+   * Relays one of the viewport overlay's requests - its poll, or an
+   * interaction - and resolves to the panel state the bridge answers with.
+   * The overlay used to fetch these over HTTP from the viewer's own port;
+   * the webview has no such port (ADR-0017).
+   */
+  async panel(cmd: PanelCommand, body: Record<string, unknown>): Promise<unknown> {
+    // The poll goes twice a second for as long as the viewport is open - not worth a log line each.
+    return (await this.send(cmd, body, cmd === "panel")).state;
+  }
+
+  private send(cmd: string, payload: Record<string, unknown>, quiet = false): Promise<Record<string, unknown>> {
     if (this.disposed || !this.process.stdin) {
       return Promise.reject(new Error("joint-editor bridge is not running"));
     }
     const id = this.nextId++;
     const startedAt = Date.now();
-    this.log.debug(`${cmd} #${id} ->`);
+    if (!quiet) {
+      this.log.debug(`${cmd} #${id} ->`);
+    }
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       this.pending.set(id, {
         resolve: (message) => {
-          this.log.debug(`${cmd} #${id} <- ${Date.now() - startedAt}ms`);
+          if (!quiet) {
+            this.log.debug(`${cmd} #${id} <- ${Date.now() - startedAt}ms`);
+          }
           resolve(message);
         },
         reject: (error) => {

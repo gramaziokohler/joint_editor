@@ -64,19 +64,24 @@
         },
         "jointEditor.viewportLocation": {
           "type": "string",
-          "enum": ["browser", "editor", "none"],
+          "enum": [
+            "editor",
+            "none"
+          ],
           "default": "editor",
           "enumDescriptions": [
-            "In your default external browser. The fallback when the in-editor browser cannot hold a WebSocket to the viewer.",
-            "In a VS Code tab beside the Joint Module, via VS Code's integrated browser (or the built-in Simple Browser on builds without one). Depends on that view being able to hold a WebSocket to the viewer, which not every setup allows - if the tab renders but stays empty, use 'browser'.",
+            "In a tab beside the Joint Module.",
             "Nowhere automatically; open it yourself with 'Joint Editor: Open Viewport'."
           ],
-          "description": "Where the viewport opens after the first Run. Exactly one opens, wherever this points.",
+          "description": "Whether the viewport opens on its own after the first Run.",
           "scope": "resource"
         },
         "jointEditor.environment": {
           "type": "string",
-          "enum": ["managed", "custom"],
+          "enum": [
+            "managed",
+            "custom"
+          ],
           "default": "managed",
           "enumDescriptions": [
             "Joint Editor's own environment, built on first use with a pinned compas_timber. Nothing to install.",
@@ -90,16 +95,6 @@
           "default": "",
           "markdownDescription": "With `#jointEditor.environment#` set to `custom`: the interpreter to run Joint Modules in, overriding the one selected in VS Code. Supports `${workspaceFolder}`. Ignored in the managed environment.",
           "scope": "resource"
-        },
-        "jointEditor.host": {
-          "type": "string",
-          "default": "localhost",
-          "description": "Host the viewer server listens on."
-        },
-        "jointEditor.port": {
-          "type": "number",
-          "default": 9001,
-          "description": "Port the viewer server listens on."
         },
         "jointEditor.logFile": {
           "type": "string",
@@ -117,17 +112,22 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./",
-    "watch": "tsc -w -p ./",
+    "compile": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit -p ./",
     "vendor": "node scripts/vendor-wheels.mjs",
-    "vscode:prepublish": "npm run compile && npm run vendor",
+    "vscode:prepublish": "npm run typecheck && npm run compile && npm run vendor",
     "package": "vsce package --allow-missing-repository"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
+    "@types/ws": "^8.18.2",
     "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.25.12",
     "typescript": "^5.4.0"
+  },
+  "dependencies": {
+    "ws": "^8.22.0"
   }
 }

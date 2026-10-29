@@ -28,6 +28,28 @@ const POST_MS = 60;
 // dependency upgrade, this is how you tell which side broke it.
 const stockUi = new URLSearchParams(window.location.search).get("je_stock_ui") === "1";
 
+// In the extension's webview there is no HTTP server to ask: the page sets
+// this, and relays the same two requests to the bridge over its stdio
+// (ADR-0017). In a browser, it is the viewer's own port.
+const host = window.jointEditorHost;
+
+async function fetchState(url, init) {
+  const response = await fetch(url, init);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+const getState = () => (host ? host.request("panel", {}) : fetchState(STATE_URL, { cache: "no-store" }));
+
+const sendEvent = (id, value) =>
+  host
+    ? host.request("panel_event", { element: id, value })
+    : fetchState(EVENT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, value }),
+      });
+
 function element(tag, className, parent) {
   const node = document.createElement(tag);
   node.className = className;
@@ -194,16 +216,10 @@ function start() {
 
   const post = throttle(async (id, value) => {
     try {
-      const response = await fetch(EVENT_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, value }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       // The handler's answer is the authoritative state - a clamped slider
       // or a readout the handler updated arrives here rather than a poll
       // later.
-      apply(await response.json());
+      apply(await sendEvent(id, value));
     } catch (error) {
       goOffline();
     }
@@ -227,9 +243,7 @@ function start() {
 
   const poll = async () => {
     try {
-      const response = await fetch(STATE_URL, { cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      apply(await response.json());
+      apply(await getState());
     } catch (error) {
       goOffline();
     }

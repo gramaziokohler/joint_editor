@@ -1,8 +1,10 @@
-# What ships in the .vsix is `out/` and the manifest - nothing else. The
-# TypeScript, the tsconfig and the F5 wiring are for people working on the
-# extension, who have the repo.
+# What ships in the .vsix is `out/` (one bundled file, `ws` inside it),
+# `media/` and the manifest - nothing else. The TypeScript, the tsconfig, the
+# build script and the F5 wiring are for people working on the extension,
+# who have the repo.
 src/**
 tsconfig.json
+esbuild.mjs
 .vscode/**
 .gitignore
 .vscodeignore
@@ -19,7 +21,7 @@ Dockerfile
 # stay. What builds them does not - it needs the repo either way.
 scripts/**
 
-# npm's own leavings. There are no runtime dependencies to ship; vsce drops
-# devDependencies on its own, but the lockfile would ride along.
+# npm's own leavings. The one runtime dependency, `ws`, is bundled into
+# `out/extension.js`, so node_modules stays out; so would the lockfile.
 package-lock.json
 node_modules/**

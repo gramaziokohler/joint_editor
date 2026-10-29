@@ -19,12 +19,15 @@ import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole
 import { ManagedEnvironment } from "./managedEnvironment";
 import { findsCompasTimber, interpreterState } from "./pythonPackage";
 import { BufferEdit, CompasTimberOrigin, PythonBridge, RunDiagnostic } from "./pythonBridge";
+import { VIEWER_HOST, ViewerPanel, ViewerServer } from "./viewer";
 
 let log: Logger;
 let diagnostics: vscode.DiagnosticCollection;
 let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
+let viewerServer: ViewerServer;
+let viewer: ViewerPanel;
 let originStatus: vscode.StatusBarItem;
 let jointModules: JointModules;
 let managed: ManagedEnvironment;
@@ -123,13 +126,16 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
 
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(resource);
   const cwd = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(resource.fsPath);
-  const host = config(resource).get<string>("host", "localhost");
-  const port = config(resource).get<number>("port", 9001);
+  // The bridge attaches to this extension's viewer server rather than
+  // starting one of its own (ADR-0017), so the scene it pushes from scratch
+  // replaces whatever the last bridge left in the viewport.
+  const port = await viewerServer.start();
+  viewer.reset();
 
-  // `--no-browser` unconditionally: where the viewport shows up is this
-  // extension's call (see `openViewport`), and letting the bridge launch one
-  // too is how you end up with two.
-  const args = ["--host", host, "--port", String(port), "--no-browser"];
+  // `--no-browser` for good measure: with a server already listening the
+  // bridge attaches and has nothing to open, but a bridge that somehow
+  // found none must not launch a browser of its own.
+  const args = ["--host", VIEWER_HOST, "--port", String(port), "--no-browser"];
   log.info(`starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")} (cwd ${cwd})`);
   const started = new PythonBridge(pythonPath, args, cwd, log, {
     onEdit: applyBufferEdit,
@@ -146,14 +152,6 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   await started.waitUntilReady();
   log.info("bridge ready");
   showOrigin(started.origin, isManaged ? undefined : pythonPath);
-
-  // A new bridge is a new viewer server, and the page in the viewport tab
-  // holds a socket to the old one that never reconnects (see `viewportUrl`).
-  // Left alone it goes on showing the last frame of a server that is gone -
-  // the wrong joint, and a Panel whose Knobs post into nothing. So the next
-  // Run re-points the tab, which `openViewport` does by reusing it rather
-  // than opening a second.
-  viewportOpened = false;
   bridge = started;
   return started;
 }
@@ -337,109 +335,15 @@ async function newJointAt(target: vscode.Uri): Promise<void> {
   await vscode.window.showTextDocument(document);
 }
 
-function viewportUrl(resource: vscode.Uri): string {
-  const host = config(resource).get<string>("host", "localhost");
-  const port = config(resource).get<number>("port", 9001);
-  // The cache-buster is load-bearing, not hygiene: the viewer page holds a
-  // WebSocket that does not reconnect once its server goes away, and a
-  // bridge restart is a new server. Opening the same URL string reuses the
-  // existing Simple Browser tab as-is - a dead socket, an empty scene - so
-  // each open asks for a URL the tab has not seen and therefore reloads.
-  return `http://${host}:${port}/?ws_host=${host}&ws_port=${port}&t=${Date.now()}`;
-}
-
 /**
- * The URL without the per-open cache-buster: what a reopen matches against
- * to find the tab it already has, rather than opening another one.
+ * Shows the viewport unless `jointEditor.viewportLocation` says not to - a
+ * webview of this extension's own, beside the code, that does not take the
+ * focus from the developer typing (ADR-0017).
  */
-function viewportOrigin(resource: vscode.Uri): string {
-  const host = config(resource).get<string>("host", "localhost");
-  const port = config(resource).get<number>("port", 9001);
-  return `http://${host}:${port}/`;
-}
-
-// VS Code's integrated browser. Absent on builds that predate it, which is
-// what the probe in `openViewport` is for.
-const INTEGRATED_BROWSER_OPEN = "workbench.action.browser.open";
-
-type ViewportLocation = "editor" | "browser" | "none";
-
-function viewportLocation(resource: vscode.Uri): ViewportLocation {
-  return config(resource).get<ViewportLocation>("viewportLocation", "editor");
-}
-
-/**
- * Shows the viewport where `jointEditor.viewportLocation` says, so exactly
- * one opens. The bridge is always started with `--no-browser`, because a
- * window launching from the Python side as well is a second viewport for
- * the same Run - this function is the only thing that opens one.
- *
- * In an editor tab this is a browser VS Code itself provides, showing the
- * same `compas_threejs` page an external browser would load, docked beside
- * the code. Not a webview of our own, which is out of scope for v1
- * (docs/v1-scope.md, ADR-0010).
- */
-async function openViewport(resource: vscode.Uri): Promise<void> {
-  const location = viewportLocation(resource);
-  if (location === "none") {
-    return;
+function openViewport(resource: vscode.Uri): void {
+  if (config(resource).get<string>("viewportLocation", "editor") !== "none") {
+    viewer.open();
   }
-
-  const url = viewportUrl(resource);
-  if (location === "browser") {
-    await vscode.env.openExternal(vscode.Uri.parse(url));
-    log.info(`viewport opened in a browser at ${url}`);
-    return;
-  }
-
-  // Whoever we hand the URL to gets the focus with it, and the first Run
-  // happens while the developer is typing - so put the cursor back where it
-  // was, or the next few keystrokes land in a browser tab.
-  const typing = vscode.window.activeTextEditor;
-
-  // VS Code's own integrated browser, on the builds that have it. We ask for
-  // it by name rather than through Simple Browser, which on those builds is
-  // a forwarder to this very command and drops the placement on the way -
-  // the reason the viewport used to land on top of the code. `openToSide`
-  // puts it in the dedicated side group, and `reuseUrlFilter` aims a reopen
-  // at the tab already pointed at this host and port instead of stacking a
-  // second one beside it.
-  if ((await vscode.commands.getCommands(true)).includes(INTEGRATED_BROWSER_OPEN)) {
-    await vscode.commands.executeCommand(INTEGRATED_BROWSER_OPEN, {
-      url,
-      openToSide: true,
-      reuseUrlFilter: viewportOrigin(resource),
-    });
-  } else {
-    // Simple Browser registers its commands on activation, so an unprompted
-    // `getCommands` would report `api.open` missing purely because nothing
-    // had used it yet - and we would fall back every time, losing the
-    // column. Activating first makes the probe mean what it says. Probing
-    // rather than try/catch because `api.open` rejecting *after* opening a
-    // tab would have the fallback open a second one.
-    const simpleBrowser = vscode.extensions.getExtension("vscode.simple-browser");
-    if (simpleBrowser && !simpleBrowser.isActive) {
-      await simpleBrowser.activate();
-    }
-
-    if ((await vscode.commands.getCommands(true)).includes("simpleBrowser.api.open")) {
-      await vscode.commands.executeCommand("simpleBrowser.api.open", vscode.Uri.parse(url), {
-        viewColumn: vscode.ViewColumn.Beside,
-        preserveFocus: true,
-      });
-    } else {
-      // Older builds expose only the untyped command, which takes no column.
-      await vscode.commands.executeCommand("simpleBrowser.show", url);
-    }
-  }
-
-  if (typing && typing !== vscode.window.activeTextEditor) {
-    await vscode.window.showTextDocument(typing.document, {
-      viewColumn: typing.viewColumn,
-      selection: typing.selection,
-    });
-  }
-  log.info(`viewport opened beside the editor at ${url}`);
 }
 
 function severityFor(severity: string): vscode.DiagnosticSeverity {
@@ -554,12 +458,11 @@ async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePa
 
     publishDiagnostics(moduleUri, response.diagnostics);
 
-    // Only after a Run has come back, never on bridge start: the viewport
-    // server is what the bridge brings up, so opening any earlier points
-    // the tab at a port with nothing on it.
+    // Only after a Run has come back, so the viewport opens on a joint rather
+    // than on an empty scene while the Managed Environment is still building.
     if (!viewportOpened) {
       viewportOpened = true;
-      await openViewport(moduleUri);
+      openViewport(moduleUri);
     }
     // The bridge only learns about the cursor from this side, and the first
     // Run is the first moment there is a bridge to tell - so a module opened
@@ -654,7 +557,14 @@ export function activate(context: vscode.ExtensionContext): void {
   originStatus = vscode.window.createStatusBarItem("jointEditor.compasTimber", vscode.StatusBarAlignment.Right, 100);
   originStatus.name = "Joint Editor: compas_timber";
   originStatus.command = "jointEditor.showLog";
-  context.subscriptions.push(log, diagnostics, originStatus);
+  viewerServer = new ViewerServer(log);
+  viewer = new ViewerPanel(extensionUri, viewerServer, log, async (cmd, body) => {
+    if (!bridge) {
+      throw new Error("joint-editor bridge is not running");
+    }
+    return bridge.panel(cmd, body);
+  });
+  context.subscriptions.push(log, diagnostics, originStatus, viewer, viewerServer);
 
   // Before anything else this activation does, so that the console lines it
   // provokes are captured too.
@@ -731,15 +641,9 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("jointEditor.openViewport", async () => {
-      const editor = vscode.window.activeTextEditor;
-      const resource = editor ? editor.document.uri : vscode.workspace.workspaceFolders?.[0]?.uri;
-      if (!resource) {
-        void vscode.window.showWarningMessage("Joint Editor: open a Joint Module first.");
-        return;
-      }
+    vscode.commands.registerCommand("jointEditor.openViewport", () => {
       viewportOpened = true;
-      await openViewport(resource);
+      viewer.open();
     }),
   );
 

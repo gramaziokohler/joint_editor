@@ -24,8 +24,14 @@ plus a `TextTag` carrying the label wherever a mark's geometry offers an
 obvious anchor point. Unlike beam meshes and ref-side frames, a Run's Debug
 Marks fully replace the previous Run's: a label a branch didn't take this
 time must not linger from a Run that took it last time (see `RunResult.
-debug_marks`'s own docstring), so every `push()` hides whatever marks the
-previous `push()` drew before adding this Run's.
+debug_marks`'s own docstring), so every `push()` takes away whatever marks
+the previous `push()` drew before adding this Run's.
+
+Whatever a Run replaces is removed from the viewer, not hidden. A hidden
+object is still in the scene, and still in the state the server replays to
+every page that connects - at a Run per keystroke, a session leaves
+thousands behind. Tags are the exception: `compas_threejs` can only hide
+one (ADR-0009).
 """
 
 from __future__ import annotations
@@ -51,6 +57,7 @@ from compas_threejs.materials import PointMaterial
 from compas_threejs.tag import TextTag
 from compas_threejs.viewer import App
 from compas_threejs.viewer import Remote
+from compas_threejs.viewer.remote import RemoteOutbox
 
 from joint_editor import frontend
 from joint_editor.panel import Panel
@@ -190,6 +197,27 @@ def _mark_anchor(geometry: Data) -> Point | None:
     return None
 
 
+class _RemoteOutbox(RemoteOutbox):
+    """`RemoteOutbox`, taking what `Workspace` actually hands an outbox.
+
+    shortcut: compas_threejs 1.0.1's `RemoteOutbox` rejects the `obj_id` and
+    `remove_key` keywords its own `Workspace` passes, and has no `forget` -
+    so a `Remote` raises on the first camera or removal message. Both only
+    steer the persistence of an in-process `App`, which a `Remote` has none
+    of, so dropping them loses nothing. Delete once upstream accepts them
+    (ADR-0009).
+    """
+
+    def send_bytes(self, binary_data: bytes, obj_id: str = "", **_: object) -> None:
+        super().send_bytes(binary_data, obj_id)
+
+    def send_dict(self, message: dict, **_: object) -> None:
+        super().send_dict(message)
+
+    def forget(self, key: object, **_: object) -> None:
+        """Nothing to forget: the server this pushes to keeps its own replay."""
+
+
 def _server_listening(host: str, port: int, timeout: float = 0.3) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout):
@@ -265,15 +293,16 @@ class Viewport:
 
         `custom_frontend` and `panel` only mean anything on the spawning path.
         Attaching gets whatever frontend the running server is already serving
-        - that server owns its own routes, and this process has no say in them
-        - so an attached viewport shows the stock viewer with no overlay and
-        its `panel` is a panel nothing renders. Worth knowing when the overlay
-        is missing and nothing looks broken.
+        - that server owns its own routes, and this process has no say in them.
+        The VS Code extension is that server (ADR-0017): its webview draws the
+        overlay itself and reaches `panel` through the bridge's stdio. Any
+        other server shows the stock viewer, with a panel nothing renders.
         """
         if _server_listening(host, port):
             remote = Remote(host=host, port=port)
+            remote.outbox = _RemoteOutbox(remote)
             remote.connect()
-            logger.info("attached to a viewer already on %s:%s (stock frontend, no overlay)", host, port)
+            logger.info("attached to a viewer already on %s:%s", host, port)
             return cls(remote, spawned=False, panel=panel)
 
         # Built before the App exists, because `frontend_dir` is a constructor
@@ -313,13 +342,13 @@ class Viewport:
         rather than silently freezing; a beam that was never shown has
         nothing to ghost and is skipped.
 
-        The previous Run's meshes are hidden once this Run's are up. A Run
+        The previous Run's meshes are removed once this Run's are up. A Run
         produces a *new* `Mesh` with a new GUID every time - `add_geometry`
         requires a unique one - so without this every Run stacks another copy
         of the beams into the scene, and the live loop looks frozen: the new
-        geometry is there, buried inside the old. Hiding after adding rather
+        geometry is there, buried inside the old. Removing after adding rather
         than before keeps the scene from flickering empty between Runs. A
-        mesh re-sent as a ghost is deliberately not hidden - same object,
+        mesh re-sent as a ghost is deliberately not removed - same object,
         same GUID, so the viewer updates its material in place.
         """
         previously_shown = self._shown_beam_meshes
@@ -341,7 +370,7 @@ class Viewport:
 
         for mesh in previously_shown:
             if not any(mesh is kept for kept in shown):
-                self._connection.hide_geometry(mesh)
+                self._connection.remove_object(mesh)
         self._shown_beam_meshes = shown
 
         self._push_ref_sides(result)
@@ -398,10 +427,10 @@ class Viewport:
         angle, lifted slightly off the face along its normal so it reads in
         front of the beam rather than embedded in it.
 
-        Like beam meshes, the previous Run's frames are hidden once this
+        Like beam meshes, the previous Run's frames are removed once this
         Run's are up: every Run builds fresh `Line`s with fresh GUIDs, and
         at 3 axes x 6 sides per beam they accumulate faster than anything
-        else on screen.
+        else on screen. Their tags can only be hidden.
         """
         previous_lines = self._ref_side_lines
         previous_tags = self._ref_side_tags
@@ -426,12 +455,12 @@ class Viewport:
                 self._ref_side_tags.append(tag)
 
         for line in previous_lines:
-            self._connection.hide_geometry(line)
+            self._connection.remove_object(line)
         for tag in previous_tags:
             self._connection.hide_tag(tag)
 
     def _push_debug_marks(self, result: RunResult) -> None:
-        """Draw this Run's `DebugMark`s and hide every mark the previous `push()` drew.
+        """Draw this Run's `DebugMark`s and remove every mark the previous `push()` drew.
 
         So a label absent this Run is absent from the viewport rather than
         lingering. Beam meshes and ref-side frames are
@@ -443,7 +472,7 @@ class Viewport:
         label wherever `_mark_anchor` finds one to hang it off.
         """
         for geometry in self._debug_mark_geometry:
-            self._connection.hide_geometry(geometry)
+            self._connection.remove_object(geometry)
         for tag in self._debug_mark_tags:
             self._connection.hide_tag(tag)
         self._debug_mark_geometry = []

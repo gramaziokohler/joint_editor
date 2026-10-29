@@ -56,3 +56,6 @@ Thumbs.db
 # Log file written by the extension during an F5 debug session
 # (JOINT_EDITOR_LOG_FILE in .vscode/launch.json).
 .joint-editor/
+
+# Copied from src/joint_editor/overlay by extension/esbuild.mjs
+extension/media/overlay/

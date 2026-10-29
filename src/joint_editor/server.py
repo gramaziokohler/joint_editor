@@ -31,8 +31,18 @@ exist: without one, the Run uses a Stock Fixture (ADR-0015,
     <- {"id": 2, "ok": true, "knob": {"name": str, "line": int} | null,
         "probe": {"name": str, "line": int} | null}
 
-    -> {"id": 3, "cmd": "shutdown"}
-    <- {"id": 3, "ok": true}
+    -> {"id": 3, "cmd": "panel"}
+    <- {"id": 3, "ok": true, "state": {...}}
+
+    -> {"id": 4, "cmd": "panel_event", "element": str, "value": any}
+    <- {"id": 4, "ok": true, "state": {...}}
+
+`panel` and `panel_event` are the overlay's poll and interaction
+(`joint_editor.panel`), relayed by the extension from its webview, which has
+no HTTP server to reach them on (ADR-0017).
+
+    -> {"id": 5, "cmd": "shutdown"}
+    <- {"id": 5, "ok": true}
 
 Two messages travel the other way with no request behind them, both from a
 Knob being dragged in the viewport (`joint_editor.knobs`) rather than from
@@ -349,6 +359,15 @@ class Bridge:
             "probe": None if self._probe is None else {"name": self._probe.name, "line": self._probe.line},
         }
 
+    def handle_panel(self, request: dict) -> dict:  # noqa: ARG002 - a poll carries nothing
+        """The whole panel, for the overlay's poll - relayed by the extension's webview (ADR-0017)."""
+        return {"state": self._panel.state()}
+
+    def handle_panel_event(self, request: dict) -> dict:
+        """Apply an interaction the overlay relayed, and answer with the state it produced."""
+        self._panel.handle(request["element"], request.get("value"))
+        return {"state": self._panel.state()}
+
     def close(self) -> None:
         """Shut down the Knob run thread and the Worker."""
         logger.info("bridge closing")
@@ -499,7 +518,12 @@ class Bridge:
 # Every request the extension can send, and the method that answers it. A
 # `cmd` absent from here is a broken request rather than a failed one, and
 # is answered as such.
-HANDLERS = {"run": Bridge.handle_run, "cursor": Bridge.handle_cursor}
+HANDLERS = {
+    "run": Bridge.handle_run,
+    "cursor": Bridge.handle_cursor,
+    "panel": Bridge.handle_panel,
+    "panel_event": Bridge.handle_panel_event,
+}
 
 
 def _serve(bridge: Bridge, stdin: Any, wire: Wire) -> None:

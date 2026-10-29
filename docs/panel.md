@@ -123,10 +123,11 @@ nested under it would be answered with a 404 by the mount. Guarded by a test.
 
 ## Transport
 
-Two HTTP routes on the viewer's own port. Not the viewer's websocket: that
-speaks `compas_threejs`'s protocol and is not ours to extend, and a second
-socket is the thing most likely to fail in the VS Code Simple Browser, where
-this has to work.
+Two requests, never the viewer's websocket - that speaks `compas_threejs`'s
+protocol and is not ours to extend. In VS Code (ADR-0017) the webview relays
+them to the bridge as its `panel` and `panel_event` commands, over stdio. In
+a browser (`joint-editor run`) they are two HTTP routes on the viewer's own
+port:
 
 | | |
 |---|---|
@@ -141,8 +142,9 @@ wants a real push channel.
 
 ## Debugging it
 
-The whole thing is plain HTTP, so it answers `curl` while the bridge is up
-(port 9001 by default):
+Served from Python (`joint-editor run`, port 9001 by default) the whole thing
+is plain HTTP, so it answers `curl`. In VS Code there is no port to curl; the
+`panel_event` requests are in the log at DEBUG, and the polls are not.
 
 ```bash
 curl -s localhost:9001/joint-editor/panel

@@ -122,21 +122,14 @@ fit between them at any field of view. Your Fixture, your Joint Module and
 every `debug.show()` call stay in millimetres; only what crosses to the
 viewer is scaled.
 
-The beams appear as soon as the file opens, and the viewport opens in a VS
-Code tab beside the code — VS Code's own integrated browser where the build
-has one, the built-in Simple Browser where it doesn't. Reopen it any time
-with **Joint Editor: Open Viewport**; it points the tab it already has at the
-fresh URL rather than opening a second one.
+The beams appear as soon as the file opens, and the viewport opens in a tab
+beside the code: a webview of the extension's own, fed by a WebSocket the
+extension owns on a port the OS picks (ADR-0017). Reopen it any time with
+**Joint Editor: Open Viewport**; it reveals the one it already has. Set
+`jointEditor.viewportLocation` to `none` to only ever open it yourself.
 
-Exactly one viewport opens: the extension starts the bridge with
-`--no-browser` and does the opening itself, so the Python side never launches
-a second window of its own.
-
-`jointEditor.viewportLocation` moves it — `browser` puts it in your default
-external browser, `none` leaves it to you. The default `editor` depends on
-that in-editor browser being allowed to hold a WebSocket to the viewer, which
-not every setup permits; if the tab renders but stays empty, that's what
-happened, and `browser` is the way back.
+Run outside VS Code, `joint-editor run` still serves the same viewer and
+overlay from Python on port 9001, for a browser.
 
 Now start editing:
 
@@ -464,9 +457,9 @@ middle of the slider — `4.0` gives you `0..8`. When that's the wrong range,
 say so in a comment:
 
 ```python
-TAPER = 4.0     # 0..12
-ANGLE = 35.0    # range: 0..90 step 5
-SPACING = 20    # 10..60
+TAPER = 4.0  # 0..12
+ANGLE = 35.0  # range: 0..90 step 5
+SPACING = 20  # 10..60
 ```
 
 The `range:` prefix and the step are both optional, and the declaration has to
@@ -511,8 +504,8 @@ geometry is drawn; anything else — an index, a dict of incidences — is read
 out in the Panel:
 
 ```python
-incidence = beam_ref_side_incidence(self.main_beam, self.cross_beam)   # {0: 3.14, 1: 1.57, …}
-facing_index = min(incidence, key=lambda i: incidence[i])              # 1
+incidence = beam_ref_side_incidence(self.main_beam, self.cross_beam)  # {0: 3.14, 1: 1.57, …}
+facing_index = min(incidence, key=lambda i: incidence[i])  # 1
 ```
 
 The Panel also says when the line *didn't run* this Run, which is usually the
