@@ -6,6 +6,7 @@ import pytest
 from compas.datastructures import Mesh
 from compas.geometry import Frame
 from compas.geometry import Point
+from compas.tolerance import TOL
 from compas_brep import Brep
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
@@ -120,7 +121,7 @@ def test_a_scalar_param_value_changes_the_resulting_geometry_with_no_module_edit
 def test_a_compas_data_param_round_trips_through_the_fixture_and_affects_geometry(tmp_path):
     fixture = t_fixture()
     angled = dataclasses.replace(
-        fixture, params={"butt_plane_spec": CutPlaneSpec(ref_side_index=0, angle=20.0, offset=0.0)}
+        fixture, params={"butt_plane_spec": CutPlaneSpec(Frame([0.0, 0.0, 0.0], [0.940, 0.0, 0.342], [0.0, 1.0, 0.0]))}
     )
 
     fixture_path = tmp_path / "fixture.json"
@@ -129,7 +130,8 @@ def test_a_compas_data_param_round_trips_through_the_fixture_and_affects_geometr
 
     reloaded_spec = reloaded.params["butt_plane_spec"]
     assert isinstance(reloaded_spec, CutPlaneSpec)
-    assert reloaded_spec.angle == 20.0
+    original_spec = angled.params["butt_plane_spec"]
+    assert TOL.is_allclose(_frame_values(reloaded_spec.local_frame), _frame_values(original_spec.local_frame))
 
     plain = run(T_BUTT_JOINT_SOURCE, fixture)
     from_reloaded_fixture = run(T_BUTT_JOINT_SOURCE, reloaded)
@@ -475,3 +477,7 @@ class MyTButtJoint(TButtJoint):
     assert result.load_failure.message == "NameError: name 'ref_dside_index' is not defined"
     assert result.load_failure.line == 7
     assert all(not beam.live for beam in result.beams)
+
+
+def _frame_values(frame):
+    return list(frame.point) + list(frame.xaxis) + list(frame.yaxis)

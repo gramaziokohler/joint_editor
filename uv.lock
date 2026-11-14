@@ -155,6 +155,14 @@ wheels = [
 ]
 
 [[package]]
+name = "cadquery-ocp-novtk-ocp-wasm"
+version = "8.0.1.1.post202609241841"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0b/84/74f748a3232155a19f09c74cdf7f19cb07623542c48c01a8d06b4f98c836/cadquery_ocp_novtk_ocp_wasm-8.0.1.1.post202609241841-cp314-cp314-pyemscripten_2026_0_wasm32.whl", hash = "sha256:1bc957b6574c8a62a5fb33f03d054af41febbeb809a89bd08b045b17ec3e90d5", size = 22714552, upload-time = "2026-09-24T20:53:14.143Z" },
+]
+
+[[package]]
 name = "cadquery-ocp-proxy"
 version = "7.9.3.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -206,7 +214,7 @@ wheels = [
 
 [[package]]
 name = "compas-brep"
-version = "0.1.4"
+version = "0.4.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
@@ -217,14 +225,15 @@ dependencies = [
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/bf/322240a9a4795c145901e74bb06c0c20ea2da70fdba38ae0c915bf62b465/compas_brep-0.1.4.tar.gz", hash = "sha256:fd51c6bfc40f3041130e283a7e3dfead55deb4b91859ff99ba031a09cdb7e225", size = 74266, upload-time = "2026-07-09T17:23:39.494Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/23/b556fe9028f7e87c98d96b4b840142443f431dd3334cca9690fdeca76a7a/compas_brep-0.4.2.tar.gz", hash = "sha256:af0329c2d2be6c7056dbac8bbe7d0921a269902dad3860407546c773e52b072e", size = 105672, upload-time = "2026-11-10T17:26:05.999Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/f8/5a5127f8309e4d8f38a28d419495068f75f15c0a9fe0585d317a05a7b98c/compas_brep-0.1.4-py3-none-any.whl", hash = "sha256:666f7cd3c6cc364e842a4727748ea981d007412eb131df63ed3b0688001b5cf2", size = 92159, upload-time = "2026-07-09T17:23:38.408Z" },
+    { url = "https://files.pythonhosted.org/packages/05/d2/00fbbef653827b1c462f630c7a7993b937081e4e9fef31fd3a0e67ba82eb/compas_brep-0.4.2-py3-none-any.whl", hash = "sha256:34d2c8a518a81d8553b7406a62a6c5f44868b731e85bf4c4d0cf127a1f272c7d", size = 125722, upload-time = "2026-11-10T17:26:04.383Z" },
 ]
 
 [package.optional-dependencies]
 occ = [
-    { name = "cadquery-ocp-novtk" },
+    { name = "cadquery-ocp-novtk", marker = "sys_platform != 'emscripten'" },
+    { name = "cadquery-ocp-novtk-ocp-wasm", marker = "sys_platform == 'emscripten'" },
 ]
 
 [[package]]
@@ -242,20 +251,20 @@ wheels = [
 
 [[package]]
 name = "compas-pb"
-version = "1.1.4"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b3/3d/06b0ee97c683ffd68baa1142515a86bba08cbf3e6383968ebc8bf8084ff6/compas_pb-1.1.4.tar.gz", hash = "sha256:128d282b6a38edac90ec0ba5cc74e906946f0934c249982a33986655e1d351b3", size = 44829, upload-time = "2026-08-13T14:34:49.624Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/a3/85f7e5d9e0a979ad3c333db2734a04a66b1951fd5294014553f6b0771b44/compas_pb-1.2.0.tar.gz", hash = "sha256:116c1bf53cc34175345b507848b29f146e2ed853a987504ae96226e51dd992f5", size = 46240, upload-time = "2026-08-19T08:50:12.776Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0b/4d/ba953ba88a54008f7e8b746385cba3053d62deaf8a0ef7b7a6f498561fff/compas_pb-1.1.4-py3-none-any.whl", hash = "sha256:f6a82db011331ff18c688f483d4adecc8e817556a4ed2d85023f337f643cdc2c", size = 37156, upload-time = "2026-08-13T14:34:48.268Z" },
+    { url = "https://files.pythonhosted.org/packages/e2/b5/0714d85ba6759c1bbf0f2137b462542d33d31d077149989fb7b2cc397fba/compas_pb-1.2.0-py3-none-any.whl", hash = "sha256:26bfbe2ea7d616d9cb9dcb3a288656778580da49159c5d75bca1955e958f9326", size = 38602, upload-time = "2026-08-19T08:50:11.616Z" },
 ]
 
 [[package]]
 name = "compas-threejs"
-version = "1.0.1"
+version = "1.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
@@ -267,23 +276,28 @@ dependencies = [
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "websockets", version = "17.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c6/ca/58c95000294bd9d033443e25c30a0bbb28a421bd443eb1c63436d6d6946b/compas_threejs-1.0.1.tar.gz", hash = "sha256:b388ecf74bccecceaf1b69549000fd5ab73b5143167665491ee76afee6817605", size = 320713, upload-time = "2026-08-13T15:35:13.797Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d4/97/a70f768e98968d66b9f1b06a56b83f8be8ca308be79214c96709ab6be1c9/compas_threejs-1.1.2.tar.gz", hash = "sha256:898d83c622ff6dfec7f5259723f0b1f2077a2df29601528908a52bd28f42ad37", size = 687006, upload-time = "2026-10-13T09:28:43.912Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/1a/f52f9d0559c26d5bf02359fb65b994d64f04bbbd527d1b9cebe8ca9b92ce/compas_threejs-1.0.1-py3-none-any.whl", hash = "sha256:5a3ba05c801b5353fbb6fe261083bcf6ad09ee90ba72ef276eb86cc83315411d", size = 331078, upload-time = "2026-08-13T15:35:12.412Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/ab/a681df08e3b6a91c6e3cdd0ed366c58aa9e1b4e5342fa069abc8620860e6/compas_threejs-1.1.2-py3-none-any.whl", hash = "sha256:eb4497ef1e54001b162d89b06c37731a83ec100118cc6b050778fca54398aba3", size = 694771, upload-time = "2026-10-13T09:28:42.191Z" },
 ]
 
 [[package]]
 name = "compas-timber"
-version = "2.2.0"
-source = { git = "https://github.com/gramaziokohler/compas_timber.git#9a3e6374d566f2cbd2749532efa7ee63fddb062a" }
+version = "3.0.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
     { name = "compas-brep" },
     { name = "compas-model" },
+    { name = "compas-pb" },
     { name = "rtree" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b6/55/85f938f9bbe30d02c0cd2ada4bf3d31fc52bc6b322e1767c398216e68575/compas_timber-3.0.0.tar.gz", hash = "sha256:bdd8cc84dfc5275d1a7ed29629fd5c1c07c090b8e560644dd807aafab02c001d", size = 250267, upload-time = "2026-11-10T20:24:54.692Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/82/9684469e140ff4027e89a992bd9bcf27e8ab33060bdc15d202dcf3ca4ebb/compas_timber-3.0.0-py3-none-any.whl", hash = "sha256:9b98f21d9ce931272b72359d218e654e9362dfdf8d403ac519fb27a16547aae1", size = 317698, upload-time = "2026-11-10T20:24:53.316Z" },
 ]
 
 [[package]]
@@ -363,9 +377,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "compas", specifier = ">=2.15.1" },
-    { name = "compas-brep", extras = ["occ"], specifier = ">=0.1.4" },
-    { name = "compas-threejs", specifier = ">=1.0.1" },
-    { name = "compas-timber", git = "https://github.com/gramaziokohler/compas_timber.git" },
+    { name = "compas-brep", extras = ["occ"], specifier = ">=0.4.2" },
+    { name = "compas-threejs" },
+    { name = "compas-timber", specifier = "==3.0.0" },
     { name = "joint-editor-debug", editable = "packages/joint-editor-debug" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 
+from compas.geometry import Frame
 from compas.geometry import Point
+from compas.tolerance import TOL
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
 from joint_editor.fixture import Fixture
@@ -79,7 +81,7 @@ def test_to_json_and_from_json_round_trip_beams_role_bindings_params_and_joint_c
 
 
 def test_a_compas_data_param_round_trips_through_json(tmp_path):
-    spec = CutPlaneSpec(ref_side_index=0, angle=15.0, offset=5.0)
+    spec = CutPlaneSpec(Frame([0.0, 0.0, 5.0], [0.966, 0.0, 0.259], [0.0, 1.0, 0.0]))
     base = t_fixture()
     fixture = base.__class__(
         beams=base.beams,
@@ -93,9 +95,7 @@ def test_a_compas_data_param_round_trips_through_json(tmp_path):
 
     reloaded_spec = reloaded.params["butt_plane_spec"]
     assert isinstance(reloaded_spec, CutPlaneSpec)
-    assert reloaded_spec.ref_side_index == 0
-    assert reloaded_spec.angle == 15.0
-    assert reloaded_spec.offset == 5.0
+    assert TOL.is_allclose(_frame_values(reloaded_spec.local_frame), _frame_values(spec.local_frame))
 
 
 def test_to_json_publishes_the_fixture_schema_alongside_and_references_it(tmp_path):
@@ -115,3 +115,7 @@ def test_a_fixture_may_leave_its_role_bindings_to_be_guessed():
     data = {key: value for key, value in T_FIXTURE_DICT.items() if key != "role_bindings"}
 
     assert Fixture.from_dict(data).role_bindings == {}
+
+
+def _frame_values(frame):
+    return list(frame.point) + list(frame.xaxis) + list(frame.yaxis)

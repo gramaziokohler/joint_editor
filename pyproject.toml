@@ -6,15 +6,14 @@ readme = "CONTEXT.md"
 requires-python = ">=3.10"
 dependencies = [
     "compas>=2.15.1",
-    # PyPI's compas_timber still imports Brep from compas.geometry, which needs
-    # the unpublished compas_occ plugin. main already migrated to compas_brep
-    # (see compas_timber#841-ish); falling back to it per ADR-0009.
-    "compas_timber @ git+https://github.com/gramaziokohler/compas_timber.git",
-    "compas_brep[occ]>=0.1.4",
+    # 3.0.0 is the first release on compas_brep, so the git fallback of
+    # ADR-0009 is no longer needed.
+    "compas_timber==3.0.0",
+    "compas_brep[occ]>=0.4.2",
     # compas_pb is not imported here - it is the wire format between
     # compas_threejs's Python side and its bundled frontend (ADR-0006), so
     # the released compas_threejs is what gets to constrain it (>=1,<2).
-    "compas_threejs>=1.0.1",
+    "compas_threejs",
     # The debug-draw channel (ADR-0003, issue 05): a separate, tiny package
     # so a Joint Module's `import debug` stays a real import that still
     # resolves when the file is dropped into another installed package.

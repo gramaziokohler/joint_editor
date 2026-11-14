@@ -4,9 +4,9 @@ Which elements the viewport shows, and what each one says.
 
 `joint_editor.panel` is the mechanism - element types, state, interactions,
 routes. This is the one panel this project builds out of it, and the place
-every future addition goes: a Debug Value strip, a toggle for the indexed
-`ref_sides`. Keeping the two apart is what makes those additions Python-only
-edits in one file rather than changes to a transport.
+every addition goes - the toggle for the indexed `ref_sides`, a Debug Value
+strip one day. Keeping the two apart is what makes those additions
+Python-only edits in one file rather than changes to a transport.
 
 The bridge owns one of these for its lifetime and tells it two things: about
 each Run it pushed, and about where the cursor is. Pushes rather than Runs on
@@ -30,6 +30,7 @@ from joint_editor.environment import MISSING
 from joint_editor.environment import UNPACKAGED
 from joint_editor.panel import Panel
 from joint_editor.panel import Readout
+from joint_editor.panel import Toggle
 from joint_editor.probes import PROBE_LIMIT
 
 if TYPE_CHECKING:
@@ -50,6 +51,7 @@ ENVIRONMENT = "environment"
 FIXTURE = "fixture"
 KNOB = "knob"
 PROBE = "probe"
+REF_SIDES = "ref_sides"
 
 
 def _describe(result: RunResult) -> tuple[str, str]:
@@ -111,7 +113,7 @@ class EditorPanel(Panel):
     needs to know.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, on_ref_sides: Callable[[bool], None] | None = None) -> None:
         super().__init__()
         # Which `compas_timber` the Runs import (ADR-0016). First, because it
         # holds for the whole session rather than for one Run - and so that
@@ -122,6 +124,10 @@ class EditorPanel(Panel):
         # standing in for one (ADR-0015). Said, because the two look alike
         # in the viewport and only one of them is a file you can edit.
         self._fixture = self.add(Readout(FIXTURE, "Fixture", value="waiting for a Run", tone="muted"))
+        # The indexed ref-side frames: what you need while picking a side,
+        # and in the way of the joint the rest of the time. Above the
+        # Geometry readout, so the Knob still lands right under that.
+        self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides))
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.
         self._geometry = self.add(

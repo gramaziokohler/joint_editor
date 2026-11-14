@@ -63,6 +63,16 @@ def _mesh() -> Mesh:
     return Mesh.from_polygons([[(0, 0, 0), (1, 0, 0), (1, 1, 0)]])
 
 
+def test_edges_are_on_before_any_geometry_is_pushed():
+    """Every beam is one flat colour, so a joint's cut is only visible as an edge."""
+    connection = _FakeConnection()
+
+    Viewport(connection, spawned=False)
+
+    assert connection.show_edges is True
+    assert connection.calls == []
+
+
 def test_a_live_beams_mesh_is_pushed_without_a_ghost_material():
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
@@ -205,7 +215,7 @@ def test_ref_sides_are_drawn_even_for_a_stale_beam_with_no_mesh():
     assert len(connection.calls) == 3 * 6  # no mesh, only the ref-side axis lines
 
 
-def test_hide_ref_sides_hides_only_ref_side_geometry_not_beam_meshes():
+def test_hide_ref_sides_takes_away_only_ref_side_geometry_not_beam_meshes():
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
     beam = _ref_side_beam("main_beam")
@@ -213,21 +223,34 @@ def test_hide_ref_sides_hides_only_ref_side_geometry_not_beam_meshes():
 
     viewport.hide_ref_sides()
 
-    assert len(connection.hidden) == 3 * 6
+    assert len(connection.removed) == 3 * 6
     assert len(connection.hidden_tags) == 6
-    assert beam.mesh not in connection.hidden  # the beam mesh itself is never touched
+    assert connection.calls[0][0] not in connection.removed  # the beam mesh itself is never touched
 
 
-def test_show_ref_sides_shows_what_was_hidden():
+def test_ref_sides_stay_hidden_across_runs():
+    """A toggle that the next keystroke undid would be no toggle at all."""
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
-    viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
     viewport.hide_ref_sides()
+    tags_before = len(connection.tags)
+
+    viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
+
+    assert len(connection.tags) == tags_before
+    assert len(connection.calls) == 1  # the beam mesh, and no axis lines
+
+
+def test_show_ref_sides_redraws_the_last_runs():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    viewport.hide_ref_sides()
+    viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
 
     viewport.show_ref_sides()
 
-    assert len(connection.shown) == 3 * 6
-    assert len(connection.shown_tags) == 6
+    assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
+    assert len(connection.calls) == 1 + 3 * 6
 
 
 def test_a_debug_mark_is_pushed_labelled_and_distinguishable_from_beam_geometry():

@@ -115,7 +115,7 @@ class StarterTButtJoint(Joint):
         incidence = beam_ref_side_incidence(self.main_beam, self.cross_beam, ignore_ends=True)
         facing_index = min(incidence, key=lambda i: incidence[i])
         face = self.cross_beam.ref_sides[facing_index].copy()
-        # self.setback += 10 # -10.0..10.0
+        self.setback += 5 # -10.0..15.0
         rotation = 0  # 0.0..360.0
         face.rotate(math.radians(rotation), face.point)
         return Plane(face.point + face.normal * self.setback, -face.normal)
@@ -177,7 +177,7 @@ class StarterTButtJoint(Joint):
         """
         assert self.main_beam
         assert self.cross_beam
-        debug.show(self.cutting_plane, label="cutting plane")
+        # debug.show(self.cutting_plane, label="cutting plane")
         try:
             start, end = self.main_beam.extension_to_plane(self.cutting_plane)
         except Exception as exc:
@@ -197,6 +197,6 @@ class StarterTButtJoint(Joint):
         self.main_beam.add_features(cut)
         self.features.append(cut)
 
-        pocket = Pocket.from_volume_and_element(self.pocket_volume, self.cross_beam)
+        pocket = Pocket.from_volume_and_element(self.pocket_volume.to_polyhedron(), self.cross_beam)
         self.cross_beam.add_features(pocket)
         self.features.append(pocket)

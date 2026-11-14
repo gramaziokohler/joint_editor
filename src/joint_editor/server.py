@@ -258,7 +258,9 @@ class Bridge:
         # *is*. Both are served on the same port, and both are decided here
         # rather than in the browser - same split as everything else in this
         # module (ADR-0005).
-        self._panel = EditorPanel()
+        # The ref-sides toggle reaches the viewport through `self`, which has
+        # one by the time anyone can flip it.
+        self._panel = EditorPanel(on_ref_sides=self._show_ref_sides)
         # Which `compas_timber` the Worker will import. Asked once: the
         # Worker shares this interpreter and `sys.path`, and neither changes
         # under a running bridge.
@@ -475,6 +477,13 @@ class Bridge:
             self._panel.show_probe(probe)
         self._probe = probe
         return knob
+
+    def _show_ref_sides(self, shown: bool) -> None:  # noqa: FBT001 - the toggle's value
+        """Show or hide the indexed ref-side frames, for this Run and every later one."""
+        if shown:
+            self._viewport.show_ref_sides()
+        else:
+            self._viewport.hide_ref_sides()
 
     def _turn_knob(self, value: Any) -> None:
         """One tick of a drag: rewrite the literal, tell the editor, run it.

@@ -40,6 +40,7 @@ import logging
 import math
 import socket
 import tempfile
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -250,6 +251,11 @@ class Viewport:
 
     def __init__(self, connection: App | Remote, *, spawned: bool, panel: Panel | None = None) -> None:
         self._connection = connection
+        # Every beam is the same flat colour, so without edges a cut or a
+        # pocket is a seam between two identical faces - the joint is there
+        # but cannot be seen. Before any geometry: the viewer only outlines
+        # meshes added after it is told to.
+        connection.show_edges = True
         self.spawned = spawned
         # The UI this viewport serves alongside its geometry. Always a Panel,
         # empty unless a caller supplied a populated one, because the routes
@@ -263,6 +269,13 @@ class Viewport:
         self._framed = False
         self._ref_side_lines: list[Line] = []
         self._ref_side_tags: list[TextTag] = []
+        # Whether Runs draw ref sides at all, and the last Run's, to redraw
+        # from when they are switched back on. Locked because the switch is
+        # flipped on the Panel's thread while a Run may be pushing on another;
+        # innermost on both, so it cannot deadlock against either's own lock.
+        self._ref_sides_shown = True
+        self._ref_sides_result: RunResult | None = None
+        self._ref_sides_lock = threading.Lock()
         self._debug_mark_geometry: list = []
         self._debug_mark_tags: list[TextTag] = []
 
@@ -431,13 +444,23 @@ class Viewport:
         Run's are up: every Run builds fresh `Line`s with fresh GUIDs, and
         at 3 axes x 6 sides per beam they accumulate faster than anything
         else on screen. Their tags can only be hidden.
+
+        Nothing new is drawn while `hide_ref_sides` is in force - the
+        previous frames still go.
         """
+        with self._ref_sides_lock:
+            self._ref_sides_result = result
+            self._redraw_ref_sides()
+
+    def _redraw_ref_sides(self) -> None:
+        """Replace the drawn frames with the last Run's, or with nothing if hidden. Callers hold the lock."""
+        result = self._ref_sides_result
         previous_lines = self._ref_side_lines
         previous_tags = self._ref_side_tags
         self._ref_side_lines = []
         self._ref_side_tags = []
 
-        for beam in result.beams:
+        for beam in result.beams if self._ref_sides_shown and result is not None else ():
             for ref_side in beam.ref_sides:
                 frame = ref_side.frame
                 origin = frame.point
@@ -510,18 +533,16 @@ class Viewport:
             self._connection.show_tag(tag)
 
     def hide_ref_sides(self) -> None:
-        """Hides every reference-side frame drawn so far, leaving beam geometry untouched."""
-        for line in self._ref_side_lines:
-            self._connection.hide_geometry(line)
-        for tag in self._ref_side_tags:
-            self._connection.hide_tag(tag)
+        """Takes the reference-side frames away, and keeps later Runs from drawing them. Beam geometry is untouched."""
+        with self._ref_sides_lock:
+            self._ref_sides_shown = False
+            self._redraw_ref_sides()
 
     def show_ref_sides(self) -> None:
-        """Shows reference-side frames hidden by `hide_ref_sides`, leaving beam geometry untouched."""
-        for line in self._ref_side_lines:
-            self._connection.show_geometry(line)
-        for tag in self._ref_side_tags:
-            self._connection.show_tag(tag)
+        """Draws the last Run's reference-side frames again, and lets later Runs draw theirs."""
+        with self._ref_sides_lock:
+            self._ref_sides_shown = True
+            self._redraw_ref_sides()
 
     def show(self, *, open_browser: bool = True) -> None:
         """Serves the viewport, optionally opening it in a browser.
