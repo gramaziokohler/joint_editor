@@ -14,6 +14,8 @@ The rule that matters is the third one: **do not work around an upstream gap ins
 
 None of these block v1. They are recorded so that hitting one is recognised rather than rediscovered.
 
+- **The viewport's viewer is an unmerged PR.** Moving beams out of the way and resetting them is a plugin of ours (`extension/webview/arrange.ts`), on the plugin API of compas-dev/compas_threejs_ts PR #41 (`feature/plugins`), vendored as a packed tarball of 3acfd82. Depend on the release that carries it once there is one; see `extension/media/viewer/README.md`.
+
 - `compas_threejs_ts` hardcodes `ws://127.0.0.1:9001` in `src/communications/communication.ts`. The realistic collision is not two workbenches — it is using `compas_threejs` for other work at the same time, or a stale server surviving a crashed session. Since the server accepts many Remotes, the workbench should connect to a live server on that port rather than spawn a second one, which handles the stale case correctly anyway. A configurable port is a convenience, not a prerequisite.
 - `compas_threejs_ts` is `"private": true` at version `0.0.0` and is not published to npm; its framework-agnostic parts — `src/viewer` and `src/conversions` — are not consumable as a dependency. Irrelevant while the viewport is a browser window served by `compas_threejs`'s own vendored bundle. It becomes real only if the frontend is ever embedded or customised.
 - `compas_timber` has no `compas_pb` serializers; `src/compas_timber/proto/` is an empty placeholder. Not blocking, since the workbench sends drawables rather than domain objects (ADR-0006).

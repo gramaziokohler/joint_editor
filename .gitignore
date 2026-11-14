@@ -57,5 +57,7 @@ Thumbs.db
 # (JOINT_EDITOR_LOG_FILE in .vscode/launch.json).
 .joint-editor/
 
-# Copied from src/joint_editor/overlay by extension/esbuild.mjs
+# Copied from src/joint_editor/overlay, and bundled from extension/webview, by extension/esbuild.mjs
 extension/media/overlay/
+extension/media/viewer/index.js
+extension/media/viewer/index.css

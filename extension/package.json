@@ -114,18 +114,22 @@
   "scripts": {
     "compile": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit -p ./",
+    "typecheck": "tsc --noEmit -p ./ && tsc -p webview",
     "vendor": "node scripts/vendor-wheels.mjs",
     "vscode:prepublish": "npm run typecheck && npm run compile && npm run vendor",
     "package": "vsce package --allow-missing-repository"
   },
   "devDependencies": {
+    "@compas-dev/compas-threejs-ts": "file:webview/compas-threejs-ts-pr41-3acfd82.tgz",
     "@types/node": "^20.11.0",
+    "@types/three": "^0.182.0",
     "@types/vscode": "^1.85.0",
     "@types/ws": "^8.18.2",
     "@vscode/vsce": "^3.2.0",
     "esbuild": "^0.25.12",
-    "typescript": "^5.4.0"
+    "three": "^0.182.0",
+    "typescript": "^5.4.0",
+    "vue": "^3.5.45"
   },
   "dependencies": {
     "ws": "^8.22.0"

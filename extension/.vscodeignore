@@ -3,6 +3,7 @@
 # build script and the F5 wiring are for people working on the extension,
 # who have the repo.
 src/**
+webview/**
 tsconfig.json
 esbuild.mjs
 .vscode/**
