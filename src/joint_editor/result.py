@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from compas.data import Data
     from compas.datastructures import Mesh
     from compas.geometry import Frame
+    from compas.geometry import Polyline
 
 
 @dataclass(frozen=True)
@@ -173,6 +174,10 @@ class BeamResult:
     errors attached to it. `blank` is the beam with no features applied -
     its blank box, extensions included - which, like `ref_sides`, needs no
     working joint and so is there either way.
+
+    `edges` and `blank_edges` are the Brep's own edges for each of those -
+    the lines a cut actually made, which the meshes' triangulation hides -
+    one polyline per edge, a straight one with two points.
     """
 
     mesh: Mesh | None
@@ -181,6 +186,8 @@ class BeamResult:
     errors: tuple[BeamError, ...] = field(default_factory=tuple)
     ref_sides: tuple[RefSideFrame, ...] = field(default_factory=tuple)
     blank: Mesh | None = None
+    edges: tuple[Polyline, ...] = field(default_factory=tuple)
+    blank_edges: tuple[Polyline, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)

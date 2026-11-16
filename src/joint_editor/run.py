@@ -41,6 +41,8 @@ from typing import Any
 
 from compas.data import Data
 from compas.datastructures import Mesh
+from compas.geometry import Polyline
+from compas_brep import Brep
 from compas_timber.model import TimberModel
 
 import debug
@@ -182,6 +184,16 @@ def _blank_mesh(beam: Beam) -> Mesh:
     return Mesh.from_shape(beam.blank)
 
 
+# Segments per curved Brep edge (a drilling's circle, say); a straight edge is
+# always its two end points.
+EDGE_SEGMENTS = 24
+
+
+def _brep_edges(brep: Brep) -> tuple[Polyline, ...]:
+    """Each of `brep`'s edges as a polyline, for drawing the beam as a wireframe."""
+    return tuple(Polyline(edge.sample_points(EDGE_SEGMENTS)) for edge in brep.edges)
+
+
 def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> RunResult:
     roles_by_index = _roles_by_index(fixture)
     blanks = [spec.to_beam() for spec in fixture.beams]
@@ -193,6 +205,7 @@ def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> Run
             live=False,
             ref_sides=_ref_side_frames(beam),
             blank=_blank_mesh(beam),
+            blank_edges=_brep_edges(Brep.from_box(beam.blank)),
         )
         for i, beam in enumerate(blanks)
     )
@@ -334,6 +347,8 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
                 errors=tuple(errors),
                 ref_sides=_ref_side_frames(beam),
                 blank=_blank_mesh(beam),
+                edges=_brep_edges(beam.geometry),
+                blank_edges=_brep_edges(Brep.from_box(beam.blank)),
             )
         )
 

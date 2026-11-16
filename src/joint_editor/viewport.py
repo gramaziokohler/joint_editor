@@ -83,16 +83,19 @@ DEFAULT_PORT = 9001
 GHOST_MATERIAL = Material(color=Color.grey(), transparent=True, opacity=0.25)
 
 # How a Live beam is drawn, by the Panel's render mode. `None` is the
-# viewer's own default. Wireframe hides the faces and keeps the outlines
-# `show_edges` draws, so cuts read as lines; ghosted keeps the faces, faintly,
-# so what is behind a beam shows through. Neither is GHOST_MATERIAL's grey:
-# that one means Stale, and a mode is a way of looking, not a state.
+# viewer's own default. Wireframe hides the mesh - faces and the outline
+# `show_edges` draws over its triangles alike - and draws the Brep's own edges
+# instead (`WIREFRAME_MATERIAL`), so a cut reads as the lines it made and not
+# as its tessellation; ghosted keeps the faces, faintly, so what is behind a
+# beam shows through. Neither is GHOST_MATERIAL's grey: that one means Stale,
+# and a mode is a way of looking, not a state.
 RENDER_MODES = ("shaded", "wireframe", "ghosted")
 BEAM_MATERIALS: dict[str, Material | None] = {
     "shaded": None,
-    "wireframe": Material(color=Color(0.2, 0.55, 0.65), wireframe=True),
+    "wireframe": Material(transparent=True, opacity=0.0),
     "ghosted": Material(color=Color(0.35, 0.7, 0.8), transparent=True, opacity=0.4),
 }
+WIREFRAME_MATERIAL = LineMaterial(color=Color(0.1, 0.35, 0.45))
 
 # How far each reference-side axis line reaches from its frame's origin.
 # Fixed rather than scaled to a beam's cross-section: simple, and legible
@@ -369,6 +372,8 @@ class Viewport:
         self._analysis: str | None = None
         self._analysis_geometry: list = []
         self._analysis_tags: list[TextTag] = []
+        # The Brep edges drawn for wireframe, replaced by every push.
+        self._edge_lines: list = []
 
     def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
@@ -464,15 +469,22 @@ class Viewport:
         shown: list[Mesh] = []
         material = BEAM_MATERIALS[self._render_mode]
 
+        previous_edges, self._edge_lines = self._edge_lines, []
+
         for index, beam in enumerate(result.beams):
             if beam.mesh is not None:
                 # The scaled copy is what is remembered, so a later ghost
                 # re-sends the object the viewer already knows.
-                drawn = beam.mesh if self._features_shown or beam.blank is None else beam.blank
-                mesh = self._scaled(drawn)
+                features = self._features_shown or beam.blank is None
+                mesh = self._scaled(beam.mesh if features else beam.blank)
                 self._last_mesh_by_index[index] = mesh
                 self._connection.add_geometry(mesh, material=material)
                 shown.append(mesh)
+                if self._render_mode == "wireframe":
+                    for edge in beam.edges if features else beam.blank_edges:
+                        line = self._scaled(edge)
+                        self._connection.add_geometry(line, material=WIREFRAME_MATERIAL)
+                        self._edge_lines.append(line)
             else:
                 stale_mesh = self._last_mesh_by_index.get(index)
                 if stale_mesh is not None:
@@ -483,6 +495,8 @@ class Viewport:
             if not any(mesh is kept for kept in shown):
                 self._connection.remove_object(mesh)
         self._shown_beam_meshes = shown
+        for line in previous_edges:
+            self._connection.remove_object(line)
 
         self._push_ref_sides(result)
         self._push_debug_marks(result)

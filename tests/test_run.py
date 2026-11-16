@@ -514,3 +514,13 @@ def test_parameters_are_reported_even_when_the_joint_raised_so_a_bad_value_can_b
     assert result.load_failure is not None
     assert {p.name: p.value for p in result.params}["depth"] == -1.0
     assert all(beam.blank is not None for beam in result.beams)
+
+
+def test_a_beam_carries_its_breps_edges_and_its_blanks_and_a_cut_tells_them_apart():
+    result = run(T_BUTT_JOINT_SOURCE, t_fixture())
+
+    def total(edges):
+        return sum(edge.length for edge in edges)
+
+    assert all(len(beam.blank_edges) == 12 for beam in result.beams)  # a box
+    assert any(total(beam.edges) != pytest.approx(total(beam.blank_edges)) for beam in result.beams)

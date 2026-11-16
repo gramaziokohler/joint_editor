@@ -9,6 +9,7 @@ from compas.geometry import Frame
 from compas.geometry import Line
 from compas.geometry import Plane
 from compas.geometry import Point
+from compas.geometry import Polyline
 
 from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
@@ -21,6 +22,7 @@ from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
 from joint_editor.viewport import GHOST_MATERIAL
 from joint_editor.viewport import REF_SIDE_MATERIALS
 from joint_editor.viewport import VIEWER_SCALE
+from joint_editor.viewport import WIREFRAME_MATERIAL
 from joint_editor.viewport import Viewport
 from joint_editor.viewport import _server_listening
 
@@ -562,3 +564,25 @@ def test_only_the_chosen_analysis_is_drawn_and_choosing_none_takes_it_away():
 
     viewport.set_analysis(None)
     assert point in connection.removed
+
+
+def test_wireframe_draws_the_breps_edges_and_leaving_it_takes_them_away():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    cut_edges = (Polyline([[0, 0, 0], [1, 0, 0]]), Polyline([[1, 0, 0], [1, 1, 0]]))
+    blank_edges = (Polyline([[0, 0, 0], [2, 0, 0]]),)
+    beam = BeamResult(
+        mesh=_mesh(), role="main_beam", live=True, blank=_mesh(), edges=cut_edges, blank_edges=blank_edges
+    )
+    viewport.push(RunResult(beams=(beam,)))
+    assert all(material is not WIREFRAME_MATERIAL for _, material in connection.calls)  # shaded: no edges
+
+    viewport.set_render_mode("wireframe")
+    edges = [sent for sent, material in connection.calls if material is WIREFRAME_MATERIAL]
+    assert len(edges) == 2
+
+    viewport.show_features(False)
+    assert [sent for sent, material in connection.calls if material is WIREFRAME_MATERIAL][2:][0].length == (
+        pytest.approx(2 * VIEWER_SCALE)
+    )
+    assert all(edge in connection.removed for edge in edges)

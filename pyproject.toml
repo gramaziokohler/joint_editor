@@ -205,3 +205,9 @@ python_version = "3.10"
 [[tool.mypy.overrides]]
 module = ["compas.*", "compas_timber.*", "compas_threejs.*", "compas_brep.*", "compas_pb.*"]
 ignore_missing_imports = true
+
+# compas_brep ships type hints, and following them reaches numpy's stubs, which
+# need a newer Python than this project targets.
+[[tool.mypy.overrides]]
+module = ["compas_brep.*"]
+follow_imports = "skip"
