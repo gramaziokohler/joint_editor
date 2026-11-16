@@ -115,11 +115,10 @@ nested under it would be answered with a 404 by the mount. Guarded by a test.
 | `Readout` | out | text plus a `tone` (`ok`/`warn`/`bad`/`muted`) — a name, not a colour |
 | `Toggle` | in | `on_change(bool)`, fired only on an actual change |
 | `Slider` | in | `on_change(float)`, clamped to range; `step` is a renderer hint, not enforced |
+| `Choice` | in | one of a fixed list of `options`, drawn as segments; `on_change(str)`, a value not offered is refused |
 | `Button` | in | `on_press()`; no state, so a press never changes `version` |
 
-`Readout` and `Slider` have consumers: the geometry line, and the Knob
-([docs/knobs.md](knobs.md)) the cursor puts on a variable. `Toggle` and
-`Button` are tested but unused.
+`Button` is tested but unused.
 
 ## Transport
 

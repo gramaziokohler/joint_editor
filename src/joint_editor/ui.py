@@ -28,10 +28,12 @@ from typing import Any
 
 from joint_editor.environment import MISSING
 from joint_editor.environment import UNPACKAGED
+from joint_editor.panel import Choice
 from joint_editor.panel import Panel
 from joint_editor.panel import Readout
 from joint_editor.panel import Toggle
 from joint_editor.probes import PROBE_LIMIT
+from joint_editor.viewport import RENDER_MODES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,6 +54,8 @@ FIXTURE = "fixture"
 KNOB = "knob"
 PROBE = "probe"
 REF_SIDES = "ref_sides"
+FEATURES = "features"
+RENDER = "render"
 
 
 def _describe(result: RunResult) -> tuple[str, str]:
@@ -113,7 +117,12 @@ class EditorPanel(Panel):
     needs to know.
     """
 
-    def __init__(self, on_ref_sides: Callable[[bool], None] | None = None) -> None:
+    def __init__(
+        self,
+        on_ref_sides: Callable[[bool], None] | None = None,
+        on_features: Callable[[bool], None] | None = None,
+        on_render_mode: Callable[[str], None] | None = None,
+    ) -> None:
         super().__init__()
         # Which `compas_timber` the Runs import (ADR-0016). First, because it
         # holds for the whole session rather than for one Run - and so that
@@ -128,6 +137,11 @@ class EditorPanel(Panel):
         # and in the way of the joint the rest of the time. Above the
         # Geometry readout, so the Knob still lands right under that.
         self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides))
+        # How the beams are drawn - ways of looking, so like the ref sides
+        # they change the picture and never the Run. Off, Features shows each
+        # beam's blank: what the joint started from, extensions included.
+        self.add(Toggle(FEATURES, "Features", value=True, on_change=on_features))
+        self.add(Choice(RENDER, "Render", RENDER_MODES, on_change=on_render_mode))
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.
         self._geometry = self.add(

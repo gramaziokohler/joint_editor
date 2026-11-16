@@ -14,6 +14,7 @@ from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
 from joint_editor.result import RefSideFrame
 from joint_editor.result import RunResult
+from joint_editor.viewport import BEAM_MATERIALS
 from joint_editor.viewport import CAMERA_FOV
 from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
 from joint_editor.viewport import GHOST_MATERIAL
@@ -501,3 +502,46 @@ def test_drawn_in_millimetres_that_model_would_be_clipped():
     distance_mm = beam_radius_mm / math.sin(fov_half) * 1.3
 
     assert distance_mm + beam_radius_mm > VIEWER_FAR
+
+
+def test_features_off_draws_each_live_beams_blank_and_on_puts_the_cut_beam_back():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    cut, blank = _mesh(), Mesh.from_polygons([[(0, 0, 0), (2, 0, 0), (2, 2, 0)]])
+    viewport.push(RunResult(beams=(BeamResult(mesh=cut, role="main_beam", live=True, blank=blank),)))
+
+    viewport.show_features(False)
+    first_sent = connection.calls[0][0]
+    sent, _ = connection.calls[-1]
+    assert sent.vertex_coordinates(1) == pytest.approx([2 * VIEWER_SCALE, 0, 0])
+    assert first_sent in connection.removed  # the cut beam went, not stacked under the blank
+
+    viewport.show_features(True)
+    sent, _ = connection.calls[-1]
+    assert sent.vertex_coordinates(1) == pytest.approx([VIEWER_SCALE, 0, 0])
+
+
+def test_a_render_mode_redraws_live_beams_in_its_material_and_leaves_stale_ones_ghosted():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    viewport.push(RunResult(beams=(BeamResult(mesh=_mesh(), role="main_beam", live=True),)))
+
+    viewport.set_render_mode("ghosted")
+    assert connection.calls[-1][1] == BEAM_MATERIALS["ghosted"]
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False),)))
+    assert connection.calls[-1][1] == GHOST_MATERIAL
+
+    with pytest.raises(ValueError, match="unknown render mode"):
+        viewport.set_render_mode("toon")
+
+
+def test_a_mode_set_before_any_run_applies_to_the_first():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.set_render_mode("wireframe")
+    assert connection.calls == []
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=_mesh(), role="main_beam", live=True),)))
+    assert connection.calls[-1][1] == BEAM_MATERIALS["wireframe"]

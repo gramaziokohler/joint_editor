@@ -53,6 +53,7 @@ from fastapi import HTTPException
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +247,55 @@ class Slider(Element):
     def props(self) -> dict:
         """The slider's range, grid and current position."""
         return {"min": self.min, "max": self.max, "step": self.step, "value": self.value}
+
+
+class Choice(Element):
+    """One of a few named options, all shown at once - a segmented control.
+
+    Like `Toggle`, `on_change` fires only on an actual change. A value that
+    is not one of the options is refused rather than clamped: there is no
+    nearest option to a name the panel never offered.
+    """
+
+    TYPE = "choice"
+
+    def __init__(
+        self,
+        id: str,
+        label: str,
+        options: Sequence[str],
+        *,
+        value: str | None = None,
+        on_change: Callable[[str], None] | None = None,
+    ) -> None:
+        super().__init__(id, label)
+        self.options = tuple(options)
+        if not self.options:
+            message = f"choice {id!r} needs at least one option"
+            raise ValueError(message)
+        self.value = self.options[0] if value is None else self._checked(value)
+        self._on_change = on_change
+
+    def _checked(self, value: Any) -> str:
+        if value not in self.options:
+            message = f"choice {self.id!r} has no option {value!r}, expected one of {self.options}"
+            raise ValueError(message)
+        return str(value)
+
+    def set(self, value: str) -> None:
+        """Select `value` from Python, without calling `on_change`."""
+        self._set(value=self._checked(value))
+
+    def handle(self, value: Any) -> None:
+        """Select `value`, calling `on_change` only if that changed it."""
+        before = self.value
+        self._set(value=self._checked(value))
+        if self.value != before and self._on_change is not None:
+            self._on_change(self.value)
+
+    def props(self) -> dict:
+        """The options, in order, and which one is selected."""
+        return {"options": list(self.options), "value": self.value}
 
 
 class Button(Element):

@@ -426,9 +426,15 @@ whole panel, polled at 500 ms and re-rendered only when its `version` changes;
 state that interaction produced. Interactions are not polled, so dragging a
 `Slider` reaches Python at once.
 
-The panel holds two things today: whether the beams you're looking at are Live
-or Stale, which the viewport implies by ghosting but never says, and the Knob
-below. `Toggle` and `Button` exist and are tested, but nothing uses them yet.
+The panel says whether the beams you're looking at are Live or Stale, which
+the viewport implies by ghosting but never says, and holds the Knob below. It
+also changes how the beams are drawn, never what a Run computes:
+
+- **Reference sides** — the indexed faces and their frames, on or off.
+- **Features** — off draws each beam's blank instead: the box the joint
+  started from, extensions included, with no cuts.
+- **Render** — `shaded`, `wireframe`, or `ghosted` (see-through, so the
+  joint inside a beam shows).
 
 Two escape hatches, because the UI-*hiding* half of this is a workaround
 (ADR-0009: upstream has no way to say which stock controls a consumer wants,

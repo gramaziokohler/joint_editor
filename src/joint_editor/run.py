@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from compas.data import Data
+from compas.datastructures import Mesh
 from compas_timber.model import TimberModel
 
 import debug
@@ -173,16 +174,23 @@ def _ref_side_frames(beam: Beam) -> tuple[RefSideFrame, ...]:
     )
 
 
+def _blank_mesh(beam: Beam) -> Mesh:
+    """The beam with no features: its blank box, so including any extension a joint added."""
+    return Mesh.from_shape(beam.blank)
+
+
 def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> RunResult:
     roles_by_index = _roles_by_index(fixture)
+    blanks = [spec.to_beam() for spec in fixture.beams]
     beams = tuple(
         BeamResult(
             mesh=None,
             role=_role_at(roles_by_index, i),
             live=False,
-            ref_sides=_ref_side_frames(spec.to_beam()),
+            ref_sides=_ref_side_frames(beam),
+            blank=_blank_mesh(beam),
         )
-        for i, spec in enumerate(fixture.beams)
+        for i, beam in enumerate(blanks)
     )
     return RunResult(beams=beams, load_failure=failure)
 
@@ -301,6 +309,7 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
                 live=True,
                 errors=tuple(errors),
                 ref_sides=_ref_side_frames(beam),
+                blank=_blank_mesh(beam),
             )
         )
 

@@ -79,6 +79,18 @@ DEFAULT_PORT = 9001
 
 GHOST_MATERIAL = Material(color=Color.grey(), transparent=True, opacity=0.25)
 
+# How a Live beam is drawn, by the Panel's render mode. `None` is the
+# viewer's own default. Wireframe hides the faces and keeps the outlines
+# `show_edges` draws, so cuts read as lines; ghosted keeps the faces, faintly,
+# so what is behind a beam shows through. Neither is GHOST_MATERIAL's grey:
+# that one means Stale, and a mode is a way of looking, not a state.
+RENDER_MODES = ("shaded", "wireframe", "ghosted")
+BEAM_MATERIALS: dict[str, Material | None] = {
+    "shaded": None,
+    "wireframe": Material(color=Color(0.2, 0.55, 0.65), wireframe=True),
+    "ghosted": Material(color=Color(0.35, 0.7, 0.8), transparent=True, opacity=0.4),
+}
+
 # How far each reference-side axis line reaches from its frame's origin.
 # Fixed rather than scaled to a beam's cross-section: simple, and legible
 # across the range of member sizes this tool is used against.
@@ -329,6 +341,13 @@ class Viewport:
         self._ref_sides_lock = threading.Lock()
         self._debug_mark_geometry: list = []
         self._debug_mark_tags: list[TextTag] = []
+        # How beams are drawn, and the Run to redraw when either changes.
+        # Reentrant because a redraw is a `push`, and both take it: the
+        # Panel's thread switching a mode races a Run pushing on another.
+        self._features_shown = True
+        self._render_mode = RENDER_MODES[0]
+        self._last_result: RunResult | None = None
+        self._push_lock = threading.RLock()
 
     def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
@@ -415,16 +434,23 @@ class Viewport:
         mesh re-sent as a ghost is deliberately not removed - same object,
         same GUID, so the viewer updates its material in place.
         """
+        with self._push_lock:
+            self._last_result = result
+            self._push(result)
+
+    def _push(self, result: RunResult) -> None:
         previously_shown = self._shown_beam_meshes
         shown: list[Mesh] = []
+        material = BEAM_MATERIALS[self._render_mode]
 
         for index, beam in enumerate(result.beams):
             if beam.mesh is not None:
                 # The scaled copy is what is remembered, so a later ghost
                 # re-sends the object the viewer already knows.
-                mesh = self._scaled(beam.mesh)
+                drawn = beam.mesh if self._features_shown or beam.blank is None else beam.blank
+                mesh = self._scaled(drawn)
                 self._last_mesh_by_index[index] = mesh
-                self._connection.add_geometry(mesh)
+                self._connection.add_geometry(mesh, material=material)
                 shown.append(mesh)
             else:
                 stale_mesh = self._last_mesh_by_index.get(index)
@@ -444,6 +470,26 @@ class Viewport:
         # firing every 300 ms must never yank a view they just set up.
         if not self._framed:
             self._framed = self.frame_camera(result)
+
+    def show_features(self, shown: bool) -> None:  # noqa: FBT001 - the toggle's value
+        """Draw Live beams with their features, or as bare blanks, from the last Run on."""
+        with self._push_lock:
+            self._features_shown = shown
+            self._redraw()
+
+    def set_render_mode(self, mode: str) -> None:
+        """Draw Live beams in `mode`, one of `RENDER_MODES`, from the last Run on."""
+        if mode not in BEAM_MATERIALS:
+            message = f"unknown render mode {mode!r}, expected one of {RENDER_MODES}"
+            raise ValueError(message)
+        with self._push_lock:
+            self._render_mode = mode
+            self._redraw()
+
+    def _redraw(self) -> None:
+        """Push the last Run again, for a change in how it is drawn. Callers hold the push lock."""
+        if self._last_result is not None:
+            self._push(self._last_result)
 
     def frame_camera(self, result: RunResult) -> bool:  # noqa: ARG002 - reads the meshes this Run pushed
         """Point the camera at this Run's beams, from far enough out to see all of them.

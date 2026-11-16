@@ -97,6 +97,29 @@ const RENDERERS = {
     };
   },
 
+  choice(root, spec, post) {
+    const label = element("span", "je-label", root);
+    const group = element("div", "je-segments", root);
+    const buttons = new Map(); // option -> button
+    return (s) => {
+      label.textContent = s.label;
+      // Options are fixed for an element's lifetime in practice, but built
+      // lazily so a changed list still renders rather than going missing.
+      for (const option of s.options) {
+        if (buttons.has(option)) continue;
+        const button = element("button", "je-segment", group);
+        button.type = "button";
+        button.textContent = option;
+        button.addEventListener("click", () => post(spec.id, option));
+        buttons.set(option, button);
+      }
+      for (const [option, button] of buttons) {
+        button.hidden = !s.options.includes(option);
+        button.setAttribute("aria-pressed", String(option === s.value));
+      }
+    };
+  },
+
   slider(root, spec, post) {
     const label = element("span", "je-label", root);
     const input = element("input", "je-range", root);

@@ -151,7 +151,9 @@ class BeamResult:
     """One beam's outcome.
 
     Its geometry when there is any, whether it is Live or Stale, and the
-    errors attached to it.
+    errors attached to it. `blank` is the beam with no features applied -
+    its blank box, extensions included - which, like `ref_sides`, needs no
+    working joint and so is there either way.
     """
 
     mesh: Mesh | None
@@ -159,6 +161,7 @@ class BeamResult:
     live: bool
     errors: tuple[BeamError, ...] = field(default_factory=tuple)
     ref_sides: tuple[RefSideFrame, ...] = field(default_factory=tuple)
+    blank: Mesh | None = None
 
 
 @dataclass(frozen=True)

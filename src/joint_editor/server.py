@@ -260,7 +260,12 @@ class Bridge:
         # module (ADR-0005).
         # The ref-sides toggle reaches the viewport through `self`, which has
         # one by the time anyone can flip it.
-        self._panel = EditorPanel(on_ref_sides=self._show_ref_sides)
+        self._panel = EditorPanel(
+            on_ref_sides=self._show_ref_sides,
+            # Lambdas because the viewport they reach is made after the panel.
+            on_features=lambda shown: self._viewport.show_features(shown),  # noqa: PLW0108
+            on_render_mode=lambda mode: self._viewport.set_render_mode(mode),  # noqa: PLW0108
+        )
         # Which `compas_timber` the Worker will import. Asked once: the
         # Worker shares this interpreter and `sys.path`, and neither changes
         # under a running bridge.

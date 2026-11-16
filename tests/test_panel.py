@@ -16,6 +16,7 @@ from fastapi import HTTPException
 from joint_editor import frontend
 from joint_editor import panel as panel_module
 from joint_editor.panel import Button
+from joint_editor.panel import Choice
 from joint_editor.panel import Element
 from joint_editor.panel import Panel
 from joint_editor.panel import Readout
@@ -410,3 +411,20 @@ def test_every_element_type_has_a_renderer_in_the_overlay():
 
     for subclass in Element.__subclasses__():
         assert f"{subclass.TYPE}(root" in source, subclass.TYPE
+
+
+def test_a_choice_reports_changes_only_and_refuses_an_option_it_never_offered():
+    picked = []
+    panel = Panel()
+    choice = panel.add(Choice("mode", "Mode", ["a", "b"], on_change=picked.append))
+    before = panel.version
+
+    panel.handle("mode", "a")  # already selected
+    assert panel.version == before
+    panel.handle("mode", "b")
+    choice.set("a")  # from Python: no handler
+
+    assert picked == ["b"]
+    assert choice.as_dict() == {"type": "choice", "id": "mode", "label": "Mode", "options": ["a", "b"], "value": "a"}
+    with pytest.raises(ValueError, match="no option"):
+        panel.handle("mode", "c")
