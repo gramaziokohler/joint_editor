@@ -14,6 +14,7 @@ from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
 from joint_editor.result import RefSideFrame
 from joint_editor.result import RunResult
+from joint_editor.viewport import ANALYSIS_MATERIALS
 from joint_editor.viewport import BEAM_MATERIALS
 from joint_editor.viewport import CAMERA_FOV
 from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
@@ -545,3 +546,19 @@ def test_a_mode_set_before_any_run_applies_to_the_first():
 
     viewport.push(RunResult(beams=(BeamResult(mesh=_mesh(), role="main_beam", live=True),)))
     assert connection.calls[-1][1] == BEAM_MATERIALS["wireframe"]
+
+
+def test_only_the_chosen_analysis_is_drawn_and_choosing_none_takes_it_away():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    marks = {"incidence": (DebugMark(label="main 0°", geometry=Point(1, 2, 3)),), "towards": ()}
+    viewport.push(RunResult(beams=(), analysis=marks))
+    assert connection.calls == []  # off until chosen
+
+    viewport.set_analysis("incidence")
+    (point, material), = connection.calls
+    assert material == ANALYSIS_MATERIALS[2]
+    assert [tag.text for tag in connection.tags] == ["main 0°"]
+
+    viewport.set_analysis(None)
+    assert point in connection.removed

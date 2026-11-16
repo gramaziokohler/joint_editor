@@ -125,6 +125,12 @@ class DebugMark:
     geometry: Data
 
 
+# The geometry analyses a Run draws for its beams, by name, each the
+# compas_timber utility of the same idea (`joint_editor.analysis`). Here
+# rather than there so the Panel can name them without importing compas_timber.
+ANALYSES = ("incidence", "cross", "towards")
+
+
 @dataclass(frozen=True)
 class JointParam:
     """One of the joint's own constructor parameters, as this Run set it.
@@ -193,3 +199,4 @@ class RunResult:
     debug_mark_failures: tuple[DebugMarkFailure, ...] = field(default_factory=tuple)
     probes: tuple[ProbeObservation, ...] = field(default_factory=tuple)
     params: tuple[JointParam, ...] = field(default_factory=tuple)
+    analysis: dict[str, tuple[DebugMark, ...]] = field(default_factory=dict)

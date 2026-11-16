@@ -68,8 +68,11 @@ from joint_editor import frontend
 from joint_editor.panel import Panel
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from compas.data import Data
 
+    from joint_editor.result import DebugMark
     from joint_editor.result import RunResult
 
 logger = logging.getLogger(__name__)
@@ -125,7 +128,20 @@ Z_AXIS_MATERIAL = LineMaterial(color=Color.blue())
 DEBUG_MARK_COLOR = Color(1.0, 0.65, 0.0)
 DEBUG_MARK_MESH_MATERIAL = Material(color=DEBUG_MARK_COLOR)
 DEBUG_MARK_LINE_MATERIAL = LineMaterial(color=DEBUG_MARK_COLOR)
-DEBUG_MARK_POINT_MATERIAL = PointMaterial(color=DEBUG_MARK_COLOR)
+# Size is in viewer units (metres, see VIEWER_SCALE): the default of 1 is a
+# square a metre across, which buries the beams it marks.
+POINT_SIZE = 0.012
+DEBUG_MARK_POINT_MATERIAL = PointMaterial(color=DEBUG_MARK_COLOR, size=POINT_SIZE)
+DEBUG_MARK_MATERIALS = (DEBUG_MARK_MESH_MATERIAL, DEBUG_MARK_LINE_MATERIAL, DEBUG_MARK_POINT_MATERIAL)
+
+# Magenta: the analysis layer (`joint_editor.analysis`) is the tool talking,
+# not the Joint Module, so it is kept apart from the amber of its Debug Marks.
+ANALYSIS_COLOR = Color(0.85, 0.2, 0.75)
+ANALYSIS_MATERIALS = (
+    Material(color=ANALYSIS_COLOR),
+    LineMaterial(color=ANALYSIS_COLOR),
+    PointMaterial(color=ANALYSIS_COLOR, size=POINT_SIZE),
+)
 
 
 # Everything is drawn scaled into the viewer's world, and this is not
@@ -222,19 +238,20 @@ def _ref_side_patch(frame: Frame, center: Point, xsize: float, ysize: float) -> 
     return Mesh.from_vertices_and_faces([list(c) for c in corners], [[0, 1, 2, 3]])
 
 
-def _mark_material(geometry: Data) -> Material | None:
+def _mark_material(geometry: Data, materials: tuple = DEBUG_MARK_MATERIALS) -> Material | None:
     """The `compas_threejs` material matching `geometry`'s own type.
 
     Materials are per-type, so this is `None` for a type (Frame, Plane, ...)
     this viewer has no dedicated material for - it still renders, just
     without a colour override.
     """
+    mesh, line, point = materials
     if isinstance(geometry, Mesh):
-        return DEBUG_MARK_MESH_MATERIAL
+        return mesh
     if isinstance(geometry, Line):
-        return DEBUG_MARK_LINE_MATERIAL
+        return line
     if isinstance(geometry, Point):
-        return DEBUG_MARK_POINT_MATERIAL
+        return point
     return None
 
 
@@ -348,6 +365,10 @@ class Viewport:
         self._render_mode = RENDER_MODES[0]
         self._last_result: RunResult | None = None
         self._push_lock = threading.RLock()
+        # Which of the Run's analyses is drawn, if any, and what it drew.
+        self._analysis: str | None = None
+        self._analysis_geometry: list = []
+        self._analysis_tags: list[TextTag] = []
 
     def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
@@ -465,6 +486,10 @@ class Viewport:
 
         self._push_ref_sides(result)
         self._push_debug_marks(result)
+        marks = result.analysis.get(self._analysis, ()) if self._analysis else ()
+        self._analysis_geometry, self._analysis_tags = self._replace_marks(
+            marks, self._analysis_geometry, self._analysis_tags, ANALYSIS_MATERIALS
+        )
 
         # First push only. After that the camera is the developer's - a Run
         # firing every 300 ms must never yank a view they just set up.
@@ -484,6 +509,12 @@ class Viewport:
             raise ValueError(message)
         with self._push_lock:
             self._render_mode = mode
+            self._redraw()
+
+    def set_analysis(self, name: str | None) -> None:
+        """Draw the Run's analysis called `name` (see `result.ANALYSES`), or none, from the last Run on."""
+        with self._push_lock:
+            self._analysis = name
             self._redraw()
 
     def _redraw(self) -> None:
@@ -604,29 +635,37 @@ class Viewport:
         distinct from a beam's own material, plus a `TextTag` carrying its
         label wherever `_mark_anchor` finds one to hang it off.
         """
-        for geometry in self._debug_mark_geometry:
-            self._connection.remove_object(geometry)
-        for tag in self._debug_mark_tags:
-            self._connection.hide_tag(tag)
-        self._debug_mark_geometry = []
-        self._debug_mark_tags = []
+        self._debug_mark_geometry, self._debug_mark_tags = self._replace_marks(
+            result.debug_marks, self._debug_mark_geometry, self._debug_mark_tags, DEBUG_MARK_MATERIALS
+        )
 
-        for mark in result.debug_marks:
+    def _replace_marks(
+        self, marks: Sequence[DebugMark], geometry: list, tags: list[TextTag], materials: tuple
+    ) -> tuple[list, list[TextTag]]:
+        """Take down one layer of marks and draw `marks` in its place; answers what is now drawn."""
+        for drawn in geometry:
+            self._connection.remove_object(drawn)
+        for tag in tags:
+            self._connection.hide_tag(tag)
+        geometry, tags = [], []
+
+        for mark in marks:
             # Drawn as `_drawable` renders it, but anchored and coloured off
             # what the Joint Module actually handed over - a Plane's label
             # belongs at the plane's own point, not the patch's centroid.
             drawable = self._scaled(_drawable(mark.geometry))
-            self._connection.add_geometry(drawable, material=_mark_material(drawable))
-            self._debug_mark_geometry.append(drawable)
+            self._connection.add_geometry(drawable, material=_mark_material(drawable, materials))
+            geometry.append(drawable)
 
             # Anchored off what the Joint Module handed over, then scaled -
             # a Plane's label belongs at the plane's own point, which the
             # square patch standing in for it no longer carries.
             anchor = _mark_anchor(mark.geometry)
-            if anchor is not None:
+            if anchor is not None and mark.label:
                 tag = TextTag(point=self._scaled_point(anchor), text=mark.label)
                 self._connection.add_tag(tag)
-                self._debug_mark_tags.append(tag)
+                tags.append(tag)
+        return geometry, tags
 
     def hide_debug_marks(self) -> None:
         """Hides this Run's Debug Marks, leaving beam geometry and ref sides untouched."""

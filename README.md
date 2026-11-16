@@ -435,6 +435,13 @@ also changes how the beams are drawn, never what a Run computes:
   started from, extensions included, with no cuts.
 - **Render** — `shaded`, `wireframe`, or `ghosted` (see-through, so the
   joint inside a beam shows).
+- **Analysis** — draws what compas_timber's geometry utilities answer for
+  every pair of beams, in magenta, so you can see which side or direction a
+  joint would pick ([analysis.py](src/joint_editor/analysis.py)):
+  `incidence` labels each side with `beam_ref_side_incidence`'s angle and
+  marks the facing side ▶; `cross` does the same for
+  `beam_ref_side_incidence_cross`; `towards` draws
+  `point_centerline_towards_joint` as an arrow.
 
 Two escape hatches, because the UI-*hiding* half of this is a workaround
 (ADR-0009: upstream has no way to say which stock controls a consumer wants,

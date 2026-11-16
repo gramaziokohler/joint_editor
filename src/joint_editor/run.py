@@ -44,6 +44,7 @@ from compas.datastructures import Mesh
 from compas_timber.model import TimberModel
 
 import debug
+from joint_editor.analysis import analyse
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
 from joint_editor.loader import select_joint_class
@@ -184,6 +185,7 @@ def _blank_mesh(beam: Beam) -> Mesh:
 def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> RunResult:
     roles_by_index = _roles_by_index(fixture)
     blanks = [spec.to_beam() for spec in fixture.beams]
+    analysis = analyse(blanks, _beam_names(fixture))
     beams = tuple(
         BeamResult(
             mesh=None,
@@ -194,7 +196,13 @@ def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> Run
         )
         for i, beam in enumerate(blanks)
     )
-    return RunResult(beams=beams, load_failure=failure)
+    return RunResult(beams=beams, load_failure=failure, analysis=analysis)
+
+
+def _beam_names(fixture: Fixture) -> list[str]:
+    """Each beam's role, or its index where it has none, to label analysis marks with."""
+    roles = _roles_by_index(fixture)
+    return [_role_at(roles, i) or f"beam {i}" for i in range(len(fixture.beams))]
 
 
 def run(
@@ -334,4 +342,5 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
         debug_marks=tuple(collector.marks),
         debug_mark_failures=tuple(collector.failures),
         probes=tuple(collector.probes),
+        analysis=analyse(beams, _beam_names(fixture)),
     )

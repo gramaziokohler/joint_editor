@@ -36,6 +36,7 @@ from joint_editor.panel import Readout
 from joint_editor.panel import Slider
 from joint_editor.panel import Toggle
 from joint_editor.probes import PROBE_LIMIT
+from joint_editor.result import ANALYSES
 from joint_editor.viewport import RENDER_MODES
 
 if TYPE_CHECKING:
@@ -61,6 +62,8 @@ PROBE = "probe"
 REF_SIDES = "ref_sides"
 FEATURES = "features"
 RENDER = "render"
+ANALYSIS = "analysis"
+ANALYSIS_OFF = "off"
 # One element per joint parameter, under this prefix and the parameter's name.
 PARAM = "param:"
 SAVE_PARAMS = "save_params"
@@ -131,6 +134,7 @@ class EditorPanel(Panel):
         on_features: Callable[[bool], None] | None = None,
         on_render_mode: Callable[[str], None] | None = None,
         on_param: Callable[[str, Any], None] | None = None,
+        on_analysis: Callable[[str | None], None] | None = None,
         on_save_params: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
@@ -152,6 +156,17 @@ class EditorPanel(Panel):
         # beam's blank: what the joint started from, extensions included.
         self.add(Toggle(FEATURES, "Features", value=True, on_change=on_features))
         self.add(Choice(RENDER, "Render", RENDER_MODES, on_change=on_render_mode))
+        # compas_timber's geometry utilities, drawn for every pair of beams:
+        # what a joint asks of its beams to pick a side or a direction,
+        # shown rather than computed in your head (`joint_editor.analysis`).
+        self.add(
+            Choice(
+                ANALYSIS,
+                "Analysis",
+                (ANALYSIS_OFF, *ANALYSES),
+                on_change=lambda name: on_analysis(None if name == ANALYSIS_OFF else name) if on_analysis else None,
+            )
+        )
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.
         self._geometry = self.add(
