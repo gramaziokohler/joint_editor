@@ -483,3 +483,34 @@ class MyTButtJoint(TButtJoint):
 
 def _frame_values(frame):
     return list(frame.point) + list(frame.xaxis) + list(frame.yaxis)
+
+
+PARAMS_SOURCE = """
+from compas_timber.connections import TButtJoint
+
+
+class P(TButtJoint):
+    def __init__(self, main_beam=None, cross_beam=None, depth: float = 20.0, count: int = 2,
+                 flag: bool = False, label: str = "x", untyped=1.0, unset: float | None = None, **kwargs):
+        super().__init__(main_beam, cross_beam, **kwargs)
+        if depth < 0:
+            raise ValueError("depth must not be negative")
+"""
+
+
+def test_a_run_reports_the_joints_numeric_and_bool_parameters_with_the_fixtures_values():
+    fixture = dataclasses.replace(t_fixture(), params={"depth": 35.0})
+
+    result = run(PARAMS_SOURCE, fixture)
+
+    assert {p.name: p.value for p in result.params} == {"depth": 35.0, "count": 2, "flag": False}
+
+
+def test_parameters_are_reported_even_when_the_joint_raised_so_a_bad_value_can_be_dragged_back():
+    fixture = dataclasses.replace(t_fixture(), params={"depth": -1.0})
+
+    result = run(PARAMS_SOURCE, fixture)
+
+    assert result.load_failure is not None
+    assert {p.name: p.value for p in result.params}["depth"] == -1.0
+    assert all(beam.blank is not None for beam in result.beams)

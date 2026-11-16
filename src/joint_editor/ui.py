@@ -28,9 +28,12 @@ from typing import Any
 
 from joint_editor.environment import MISSING
 from joint_editor.environment import UNPACKAGED
+from joint_editor.knobs import NumberControl
+from joint_editor.panel import Button
 from joint_editor.panel import Choice
 from joint_editor.panel import Panel
 from joint_editor.panel import Readout
+from joint_editor.panel import Slider
 from joint_editor.panel import Toggle
 from joint_editor.probes import PROBE_LIMIT
 from joint_editor.viewport import RENDER_MODES
@@ -41,7 +44,9 @@ if TYPE_CHECKING:
 
     from joint_editor.environment import Origin
     from joint_editor.knobs import Knob
+    from joint_editor.panel import Element
     from joint_editor.probes import Probe
+    from joint_editor.result import JointParam
     from joint_editor.result import ProbeObservation
     from joint_editor.result import RunResult
     from joint_editor.stock import FixtureChoice
@@ -56,6 +61,9 @@ PROBE = "probe"
 REF_SIDES = "ref_sides"
 FEATURES = "features"
 RENDER = "render"
+# One element per joint parameter, under this prefix and the parameter's name.
+PARAM = "param:"
+SAVE_PARAMS = "save_params"
 
 
 def _describe(result: RunResult) -> tuple[str, str]:
@@ -122,6 +130,8 @@ class EditorPanel(Panel):
         on_ref_sides: Callable[[bool], None] | None = None,
         on_features: Callable[[bool], None] | None = None,
         on_render_mode: Callable[[str], None] | None = None,
+        on_param: Callable[[str, Any], None] | None = None,
+        on_save_params: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         # Which `compas_timber` the Runs import (ADR-0016). First, because it
@@ -155,6 +165,76 @@ class EditorPanel(Panel):
         # describe. Comes and goes the same way, and for the same reason has
         # to be remembered.
         self._probe: Probe | None = None
+        # The joint's own parameters, each with the control driving it, kept
+        # so a Run reporting the value a drag just set updates the slider
+        # being dragged rather than replacing it. Like the Knob, a derived
+        # range is held while the value stays inside it.
+        self._params: dict[str, tuple[NumberControl | None, Element]] = {}
+        self._on_param = on_param
+        self._on_save_params = on_save_params
+
+    def show_params(self, params: Sequence[JointParam], *, unsaved: int = 0) -> None:
+        """Offer a control for each of the joint's parameters, and a way to keep what was dragged.
+
+        A number gets a slider, ranged as a Knob's is (docs/knobs.md); a bool
+        a checkbox. Dragging one re-runs with that value, held in the bridge,
+        not the Fixture - `unsaved` is how many such values there are, and
+        while there are any a button writes them into the Fixture.
+        """
+        with self._lock:
+            names = set()
+            for param in params:
+                names.add(param.name)
+                self._show_param(param)
+            for name in [n for n in self._params if n not in names]:
+                self.remove(PARAM + name)
+                del self._params[name]
+
+            if unsaved and SAVE_PARAMS not in self:
+                self.add(Button(SAVE_PARAMS, "Save parameters to Fixture", on_press=self._on_save_params))
+            elif not unsaved and SAVE_PARAMS in self:
+                self.remove(SAVE_PARAMS)
+
+    def _show_param(self, param: JointParam) -> None:
+        """Update `param`'s control in place, or give it a new one. Callers hold the lock."""
+        name, value = param.name, param.value
+        control, element = self._params.get(name, (None, None))
+        if isinstance(value, bool):
+            if isinstance(element, Toggle):
+                element.set(value)
+                return
+            control, element = None, Toggle(PARAM + name, name, value=value, on_change=self._param_handler(name))
+        else:
+            # A value dragged to either end re-centres the range on itself, so
+            # a parameter starting at 0 (a reach of 1) can be dragged out to
+            # wherever it needs to be, a release at a time.
+            # Reshaped in place rather than replaced, so it keeps its place in
+            # the panel and its node under the pointer.
+            if control is not None and isinstance(element, Slider):
+                if not control.fits(value) or value in (control.minimum, control.maximum):
+                    control = NumberControl.claim(value, None) or control
+                    element.reshape(control.minimum, control.maximum, control.step)
+                    self._params[name] = (control, element)
+                control.update(element, value)
+                return
+            control = NumberControl.claim(value, None)
+            assert control is not None  # noqa: S101 - a non-bool number is always claimed
+            handler = self._param_handler(name, integral=control.integral)
+            element = control.element(PARAM + name, name, value, handler)
+
+        if name in self._params:
+            self.remove(PARAM + name)
+        self._params[name] = (control, element)
+        self.add(element)
+
+    def _param_handler(self, name: str, *, integral: bool = False) -> Callable[[Any], None]:
+        """What a drag of `name`'s control calls: the bridge's handler, with an int kept an int."""
+
+        def changed(value: Any) -> None:
+            if self._on_param is not None:
+                self._on_param(name, round(value) if integral else value)
+
+        return changed
 
     def show_run(self, result: RunResult) -> None:
         """Report a Run that reached the viewport."""

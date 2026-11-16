@@ -40,6 +40,7 @@ removal, and no say in placement. A `Readout` has no expression there at all.
 
 from __future__ import annotations
 
+import builtins
 import logging
 import threading
 from abc import ABC
@@ -234,6 +235,14 @@ class Slider(Element):
         """Move the slider from Python, clamped to its range and without calling `on_change`."""
         self._set(value=self._clamped(value))
 
+    def reshape(self, min: float, max: float, step: float) -> None:
+        """Give the slider a new range and grid, keeping its value where the new range allows."""
+        if not max > min:
+            message = f"slider {self.id!r} needs max > min, got min={min} max={max}"
+            raise ValueError(message)
+        value = builtins.min(float(max), builtins.max(float(min), self.value))
+        self._set(min=float(min), max=float(max), step=float(step), value=value)
+
     def handle(self, value: Any) -> None:
         """Move the slider to `value`, calling `on_change` only if that changed it."""
         before = self.value
@@ -405,6 +414,10 @@ class Panel:
     def __getitem__(self, element_id: str) -> Element:
         with self._lock:
             return self._by_id[element_id]
+
+    def __contains__(self, element_id: object) -> bool:
+        with self._lock:
+            return element_id in self._by_id
 
     def state(self) -> dict:
         """The whole panel as the renderer polls it: its version and every element."""

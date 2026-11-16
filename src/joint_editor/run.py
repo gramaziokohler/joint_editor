@@ -48,6 +48,7 @@ from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
 from joint_editor.loader import select_joint_class
 from joint_editor.params import guess_role_bindings
+from joint_editor.params import joint_params
 from joint_editor.probes import OBSERVER
 from joint_editor.probes import PROBE_LIMIT
 from joint_editor.probes import REPR_LIMIT
@@ -57,6 +58,7 @@ from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
 from joint_editor.result import DebugMarkFailure
 from joint_editor.result import FeatureFailure
+from joint_editor.result import JointParam
 from joint_editor.result import LoadFailure
 from joint_editor.result import ProbeObservation
 from joint_editor.result import RefSideFrame
@@ -246,10 +248,24 @@ def run(
     if not fixture.role_bindings:
         fixture = replace(fixture, role_bindings=guess_role_bindings(joint_class, len(fixture.beams)))
 
+    # Known as soon as the class is, so a value dragged into an error can be
+    # dragged back out of it.
+    params = _settable_params(joint_class, fixture)
     try:
-        return _run_joint(joint_class, fixture, collector)
+        result = _run_joint(joint_class, fixture, collector)
     except Exception as exc:  # noqa: BLE001 - the developer's own code raised; a diagnostic, not a bridge error
-        return _stale_result(fixture, _failure_from(exc, filename))
+        result = _stale_result(fixture, _failure_from(exc, filename))
+    return replace(result, params=params)
+
+
+def _settable_params(joint_class: type, fixture: Fixture) -> tuple[JointParam, ...]:
+    """The joint's parameters the Panel can drive: Fixture-editable, holding a number or a bool."""
+    found = []
+    for spec in joint_params(joint_class, fixture.role_bindings):
+        value = fixture.params.get(spec.name, spec.default)
+        if spec.editable and isinstance(value, (bool, int, float)):
+            found.append(JointParam(name=spec.name, value=value))
+    return tuple(found)
 
 
 def _failure_from(exc: Exception, filename: str) -> LoadFailure:

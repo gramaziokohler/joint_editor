@@ -15,6 +15,7 @@ from joint_editor.knobs import find_knob
 from joint_editor.probes import PROBE_LIMIT
 from joint_editor.probes import Probe
 from joint_editor.result import BeamResult
+from joint_editor.result import JointParam
 from joint_editor.result import ProbeObservation
 from joint_editor.result import RunResult
 from joint_editor.ui import ENVIRONMENT
@@ -22,9 +23,11 @@ from joint_editor.ui import FEATURES
 from joint_editor.ui import FIXTURE
 from joint_editor.ui import GEOMETRY
 from joint_editor.ui import KNOB
+from joint_editor.ui import PARAM
 from joint_editor.ui import PROBE
 from joint_editor.ui import REF_SIDES
 from joint_editor.ui import RENDER
+from joint_editor.ui import SAVE_PARAMS
 from joint_editor.ui import EditorPanel
 
 
@@ -413,3 +416,38 @@ def test_the_display_controls_report_each_change():
     assert features == [False]
     assert modes == ["wireframe", "shaded"]
     assert _element(panel, RENDER)["options"] == ["shaded", "wireframe", "ghosted"]
+
+
+def test_joint_parameters_get_controls_that_update_in_place_and_keep_ints_ints():
+    turned, saved = [], []
+    panel = EditorPanel(
+        on_param=lambda name, value: turned.append((name, value)), on_save_params=lambda: saved.append(1)
+    )
+    panel.show_params((JointParam("depth", 20.0), JointParam("count", 2), JointParam("flag", False)))
+    depth = panel[PARAM + "depth"]
+    assert _element(panel, PARAM + "depth")["max"] == 40.0
+    assert _element(panel, PARAM + "flag")["type"] == "toggle"
+    assert SAVE_PARAMS not in panel
+
+    panel.handle(PARAM + "count", 3.4)
+    panel.handle(PARAM + "flag", True)
+    panel.show_params((JointParam("depth", 30.0), JointParam("count", 3)), unsaved=2)
+
+    assert turned == [("count", 3), ("flag", True)]
+    assert panel[PARAM + "depth"] is depth  # same slider, moved: a drag survives its own Run
+    assert PARAM + "flag" not in panel
+    panel.handle(SAVE_PARAMS, None)
+    assert saved == [1]
+
+
+def test_a_parameter_dragged_to_the_end_of_its_range_gets_a_wider_one_in_the_same_place():
+    panel = EditorPanel()
+    panel.show_params((JointParam("setback", 0.0), JointParam("depth", 20.0)))
+    slider = panel[PARAM + "setback"]
+    assert _element(panel, PARAM + "setback")["max"] == 1.0
+
+    panel.show_params((JointParam("setback", 1.0), JointParam("depth", 20.0)))
+
+    assert panel[PARAM + "setback"] is slider
+    assert _element(panel, PARAM + "setback")["max"] == 2.0
+    assert [e["id"] for e in panel.state()["elements"]][-2:] == [PARAM + "setback", PARAM + "depth"]

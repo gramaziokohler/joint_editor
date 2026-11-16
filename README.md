@@ -499,9 +499,26 @@ local inside `add_features()`, or `self.taper = 4.0` where a joint keeps its
 own numbers. An increment does too: `self.setback += 10` gets a slider on the
 `10`, labelled `self.setback +=` so it can't be read as the variable's value.
 `depth = width * 2` does not, since there is nothing to write a value into —
-that line gets a Probe instead. A Fixture parameter gets neither, since it
-isn't in the module at all. The full list of what does and doesn't, plus how
-to add a kind, is [docs/knobs.md](docs/knobs.md).
+that line gets a Probe instead. A Fixture parameter isn't in the module at
+all, so it gets its own control instead (below). The full list of what does
+and doesn't, plus how to add a kind, is [docs/knobs.md](docs/knobs.md).
+
+### The joint's own parameters
+
+The joint instance's parameters, the values its `__init__` takes beyond the
+beams (`setback`, `pocket_depth`, …), are always in the Panel, cursor or
+not. A number gets a slider, a `bool` gets a checkbox. Only parameters
+annotated as a number or a bool are offered, and only those holding a
+value, from the Fixture's `params` or else the class default.
+
+Dragging one re-runs the joint with that value. It's held by the tool, not
+yet written anywhere, so typing in the module keeps it. While there are any,
+**Save parameters to Fixture** writes them into the Fixture's `params`. With
+a Stock Fixture, that creates the module's own Fixture file.
+
+The range is a Knob's: 100% either side of the value. Drag to either end and
+let go, and the range re-centres there, so a parameter starting at `0`
+(range ±1) can still get to `120` a few drags later.
 
 ## Looking at a value
 

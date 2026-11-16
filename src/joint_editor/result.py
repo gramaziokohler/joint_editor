@@ -126,6 +126,19 @@ class DebugMark:
 
 
 @dataclass(frozen=True)
+class JointParam:
+    """One of the joint's own constructor parameters, as this Run set it.
+
+    Only the ones the Panel can offer a control for: editable through the
+    Fixture (`joint_editor.params`) and holding a number or a bool, whether
+    the Fixture gave the value or the class default did.
+    """
+
+    name: str
+    value: bool | int | float
+
+
+@dataclass(frozen=True)
 class ProbeObservation:
     """What a `Probe` saw: one value the cursor's variable held during this Run.
 
@@ -179,3 +192,4 @@ class RunResult:
     debug_marks: tuple[DebugMark, ...] = field(default_factory=tuple)
     debug_mark_failures: tuple[DebugMarkFailure, ...] = field(default_factory=tuple)
     probes: tuple[ProbeObservation, ...] = field(default_factory=tuple)
+    params: tuple[JointParam, ...] = field(default_factory=tuple)

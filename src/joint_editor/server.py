@@ -87,6 +87,7 @@ import os
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -265,7 +266,15 @@ class Bridge:
             # Lambdas because the viewport they reach is made after the panel.
             on_features=lambda shown: self._viewport.show_features(shown),  # noqa: PLW0108
             on_render_mode=lambda mode: self._viewport.set_render_mode(mode),  # noqa: PLW0108
+            on_param=self._turn_param,
+            on_save_params=self._save_params,
         )
+        # Joint parameter values dragged in the Panel and not yet saved to
+        # the Fixture, for the module they were dragged on. Laid over the
+        # Fixture's own `params` on every Run, so typing in the module keeps
+        # them; saving or switching module drops them.
+        self._param_overrides: dict[str, Any] = {}
+        self._param_module: str | None = None
         # Which `compas_timber` the Worker will import. Asked once: the
         # Worker shares this interpreter and `sys.path`, and neither changes
         # under a running bridge.
@@ -409,6 +418,10 @@ class Bridge:
             return False, [_diagnostic_dict(choice.problem or "no Fixture to run against", "error")]
         if fixture.beams:
             self._last_choice[module_path] = choice
+        if module_path != self._param_module:
+            self._param_module, self._param_overrides = module_path, {}
+        if self._param_overrides:
+            fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
 
         with self._run_lock:
             started = time.monotonic()
@@ -429,6 +442,7 @@ class Bridge:
                 # withheld changed nothing on screen, and a panel announcing
                 # it would be describing geometry nobody is looking at.
                 self._panel.show_run(result)
+                self._panel.show_params(result.params, unsaved=len(self._param_overrides))
                 # Against the Probe this Run was given, not the one the
                 # cursor is on now: the cursor may have moved on while the
                 # Run was in flight, and that move has a Run of its own
@@ -489,6 +503,37 @@ class Bridge:
             self._viewport.show_ref_sides()
         else:
             self._viewport.hide_ref_sides()
+
+    def _turn_param(self, name: str, value: Any) -> None:
+        """One tick of a drag on a joint parameter: hold the value and run with it.
+
+        Held here rather than written to the Fixture on every tick - a file
+        save per tick would be a Run per tick from the extension's watcher as
+        well - until `_save_params`. On the panel's thread, so the Run goes
+        through `KnobRuns`, as a Knob's does.
+        """
+        self._param_overrides[name] = value
+        if self._source is not None:
+            self._knob_runs.submit(self._source)
+
+    def _save_params(self) -> None:
+        """Write the dragged parameter values into the module's Fixture file.
+
+        A Stock Fixture is written out too, which gives the module a Fixture
+        of its own - the one place a dragged value can be kept.
+        """
+        module_path, fixture_path, source = self._module_path, self._fixture_path, self._source
+        if not self._param_overrides or module_path is None or fixture_path is None or source is None:
+            return
+        fixture = choose_fixture(source, fixture_path, fallback=self._last_choice.get(module_path)).fixture
+        if fixture is None:
+            logger.warning("no fixture to save parameters into for %s", module_path)
+            return
+        fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
+        fixture.to_json(fixture_path)
+        logger.info("saved %s to %s", ", ".join(sorted(self._param_overrides)), fixture_path)
+        self._param_overrides = {}
+        self._knob_runs.submit(source)
 
     def _turn_knob(self, value: Any) -> None:
         """One tick of a drag: rewrite the literal, tell the editor, run it.
