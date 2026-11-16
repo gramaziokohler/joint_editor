@@ -8,7 +8,8 @@ import type { CompasViewer, CompasViewerOptions } from "@compas-dev/compas-three
 import { createViewer as createCompasViewer } from "@compas-dev/compas-threejs-ts";
 
 import { arrange } from "./arrange";
+import { section } from "./section";
 
 export function createViewer(container: HTMLElement, options: CompasViewerOptions = {}): CompasViewer {
-  return createCompasViewer(container, { ...options, plugins: [arrange, ...(options.plugins ?? [])] });
+  return createCompasViewer(container, { ...options, plugins: [arrange, section, ...(options.plugins ?? [])] });
 }

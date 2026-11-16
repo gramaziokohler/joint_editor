@@ -443,6 +443,14 @@ also changes how the beams are drawn, never what a Run computes:
   `beam_ref_side_incidence_cross`; `towards` draws
   `point_centerline_towards_joint` as an arrow.
 
+In VS Code's viewport two more ways of looking live in the viewer itself, as
+plugins in [extension/webview/](extension/webview/), since Python plays no
+part in them. Click a beam and drag its gizmo to move it aside
+(`arrange.ts`). The **Section** bar at the top cuts the model across X, Y or
+Z (`section.ts`): the slider places the cut across the model, and **flip**
+keeps the other side. The cut faces are left open, not capped. Neither is in
+`joint-editor run`'s browser viewer.
+
 Two escape hatches, because the UI-*hiding* half of this is a workaround
 (ADR-0009: upstream has no way to say which stock controls a consumer wants,
 so `overlay/overlay.css` selects them out of a minified bundle and will break
