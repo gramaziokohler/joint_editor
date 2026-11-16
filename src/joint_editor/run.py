@@ -40,7 +40,6 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from compas.data import Data
-from compas_timber.elements import Beam
 from compas_timber.model import TimberModel
 
 import debug
@@ -64,6 +63,8 @@ from joint_editor.result import RunResult
 from joint_editor.result import SyntaxFailure
 
 if TYPE_CHECKING:
+    from compas_timber.elements import Beam
+
     from joint_editor.fixture import Fixture
     from joint_editor.probes import Probe
 
@@ -179,9 +180,7 @@ def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> Run
             mesh=None,
             role=_role_at(roles_by_index, i),
             live=False,
-            ref_sides=_ref_side_frames(
-                Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height)
-            ),
+            ref_sides=_ref_side_frames(spec.to_beam()),
         )
         for i, spec in enumerate(fixture.beams)
     )
@@ -262,7 +261,7 @@ def _failure_from(exc: Exception, filename: str) -> LoadFailure:
 def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) -> RunResult:
     """The part of a Run after the class has loaded: build the model, join, and read the beams back."""
     model = TimberModel()
-    beams = [Beam.from_centerline(spec.centerline, width=spec.width, height=spec.height) for spec in fixture.beams]
+    beams = [spec.to_beam() for spec in fixture.beams]
     for beam in beams:
         model.add_element(beam)
 

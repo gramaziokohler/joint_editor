@@ -119,3 +119,18 @@ def test_a_fixture_may_leave_its_role_bindings_to_be_guessed():
 
 def _frame_values(frame):
     return list(frame.point) + list(frame.xaxis) + list(frame.yaxis)
+
+
+def test_z_vector_is_optional_round_trips_and_orients_the_beam(tmp_path):
+    data = json.loads(json.dumps(T_FIXTURE_DICT))
+    assert "z_vector" not in Fixture.from_dict(data).to_dict()["beams"][0]
+
+    data["beams"][0]["z_vector"] = [0, 1, 1]
+    path = tmp_path / "f.fixture.json"
+    Fixture.from_dict(data).to_json(path)
+    spec = Fixture.from_json(path).beams[0]
+
+    assert list(spec.z_vector) == [0, 1, 1]
+    zaxis = spec.to_beam().frame.zaxis
+    assert TOL.is_close(zaxis.y, zaxis.z)
+    assert TOL.is_zero(zaxis.x)

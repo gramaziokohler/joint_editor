@@ -15,24 +15,36 @@ from dataclasses import dataclass
 from dataclasses import field
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 from typing import Any
 
 from compas.data import DataDecoder
 from compas.data import DataEncoder
 from compas.geometry import Line
 from compas.geometry import Point
+from compas.geometry import Vector
 
 from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
 from joint_editor.schema import publish_fixture_schema
 
+if TYPE_CHECKING:
+    from compas_timber.elements import Beam
+
 
 @dataclass(frozen=True)
 class BeamSpec:
-    """One beam's centerline and cross-section."""
+    """One beam's centerline and cross-section.
+
+    `z_vector` orients the cross-section about the centerline, as
+    `Beam.from_centerline` takes it: the direction the beam's height points
+    in. `None` leaves it to compas_timber's default, which is only right for
+    beams lying in a horizontal plane - a free-form design needs it stated.
+    """
 
     centerline: Line
     width: float
     height: float
+    z_vector: Vector | None = None
 
     @classmethod
     def from_dict(cls, data: dict) -> BeamSpec:
@@ -42,15 +54,25 @@ class BeamSpec:
             centerline=Line(Point(*start), Point(*end)),
             width=float(data["width"]),
             height=float(data["height"]),
+            z_vector=Vector(*data["z_vector"]) if data.get("z_vector") is not None else None,
         )
 
     def to_dict(self) -> dict:
         """Represent this beam as plain JSON-serializable values."""
-        return {
+        data: dict = {
             "centerline": [list(self.centerline.start), list(self.centerline.end)],
             "width": self.width,
             "height": self.height,
         }
+        if self.z_vector is not None:
+            data["z_vector"] = list(self.z_vector)
+        return data
+
+    def to_beam(self) -> Beam:
+        """A fresh `Beam` built from this spec."""
+        from compas_timber.elements import Beam  # noqa: PLC0415 - only a Run needs it; the bridge stays light
+
+        return Beam.from_centerline(self.centerline, width=self.width, height=self.height, z_vector=self.z_vector)
 
 
 @dataclass(frozen=True)

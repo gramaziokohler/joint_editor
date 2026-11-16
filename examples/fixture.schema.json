@@ -4,8 +4,7 @@
   "description": "The non-code input to a Run: beam centrelines and cross-sections, Role Bindings, and joint constructor parameters.",
   "type": "object",
   "required": [
-    "beams",
-    "role_bindings"
+    "beams"
   ],
   "additionalProperties": false,
   "properties": {
@@ -45,6 +44,15 @@
           "height": {
             "type": "number",
             "exclusiveMinimum": 0
+          },
+          "z_vector": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            },
+            "description": "[x, y, z]: the direction the beam's height points in. Leave it out for compas_timber's default, which suits beams lying in a horizontal plane."
           }
         }
       }
@@ -55,7 +63,7 @@
         "type": "integer",
         "minimum": 0
       },
-      "description": "Maps a joint constructor parameter name to an index into `beams`."
+      "description": "Maps a joint constructor parameter name to an index into `beams`. Leave it out to have the beams bound to the joint's first parameters, in order."
     },
     "params": {
       "type": "object",

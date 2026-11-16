@@ -245,6 +245,11 @@ class MyTButtJoint(TButtJoint):
 }
 ```
 
+A beam can also take `"z_vector": [x, y, z]`, the direction its height
+points in (as `Beam.from_centerline` takes it). Leave it out and
+compas_timber picks one, which is only right for beams lying flat; a
+free-form design, with beams leaning out of the horizontal, needs it.
+
 Then:
 
 ```bash

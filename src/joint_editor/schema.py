@@ -46,6 +46,16 @@ FIXTURE_JSON_SCHEMA = {
                     },
                     "width": {"type": "number", "exclusiveMinimum": 0},
                     "height": {"type": "number", "exclusiveMinimum": 0},
+                    "z_vector": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {"type": "number"},
+                        "description": (
+                            "[x, y, z]: the direction the beam's height points in. Leave it out for "
+                            "compas_timber's default, which suits beams lying in a horizontal plane."
+                        ),
+                    },
                 },
             },
         },
