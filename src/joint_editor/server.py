@@ -268,6 +268,7 @@ class Bridge:
             on_render_mode=lambda mode: self._viewport.set_render_mode(mode),  # noqa: PLW0108
             on_param=self._turn_param,
             on_analysis=lambda name: self._viewport.set_analysis(name),  # noqa: PLW0108
+            on_labels=lambda shown: self._viewport.show_labels(shown),  # noqa: PLW0108
             on_save_params=self._save_params,
         )
         # Joint parameter values dragged in the Panel and not yet saved to

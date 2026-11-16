@@ -41,6 +41,7 @@ from typing import Any
 
 from compas.data import Data
 from compas.datastructures import Mesh
+from compas.geometry import Point
 from compas.geometry import Polyline
 from compas_brep import Brep
 from compas_timber.model import TimberModel
@@ -194,10 +195,31 @@ def _brep_edges(brep: Brep) -> tuple[Polyline, ...]:
     return tuple(Polyline(edge.sample_points(EDGE_SEGMENTS)) for edge in brep.edges)
 
 
+# How far from a beam's middle towards its free end its name sits, as a share
+# of half its length, and how far above its top face. Millimetres for the lift.
+LABEL_REACH = 0.6
+LABEL_LIFT = 15.0
+
+
+def _label_points(beams: list[Beam]) -> list[Point]:
+    """Where each beam's name goes; see `BeamResult.label_point`."""
+    middles = [beam.centerline.midpoint for beam in beams]
+    points = []
+    for i, beam in enumerate(beams):
+        others = [m for j, m in enumerate(middles) if j != i] or [middles[i]]
+        centre = Point(*(sum(c[k] for c in others) / len(others) for k in range(3)))
+        line = beam.centerline
+        free_end = max((line.start, line.end), key=lambda end: end.distance_to_point(centre))
+        along = middles[i] + (free_end - middles[i]) * LABEL_REACH
+        points.append(along + beam.frame.zaxis * (beam.height / 2 + LABEL_LIFT))
+    return points
+
+
 def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> RunResult:
     roles_by_index = _roles_by_index(fixture)
     blanks = [spec.to_beam() for spec in fixture.beams]
     analysis = analyse(blanks, _beam_names(fixture))
+    label_points = _label_points(blanks)
     beams = tuple(
         BeamResult(
             mesh=None,
@@ -206,6 +228,7 @@ def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> Run
             ref_sides=_ref_side_frames(beam),
             blank=_blank_mesh(beam),
             blank_edges=_brep_edges(Brep.from_box(beam.blank)),
+            label_point=label_points[i],
         )
         for i, beam in enumerate(blanks)
     )
@@ -329,6 +352,7 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
             errors_by_beam_id.setdefault(id(beam), []).append(failure)
 
     roles_by_index = _roles_by_index(fixture)
+    label_points = _label_points(beams)
     beam_results = []
     for i, beam in enumerate(beams):
         # Triggers feature application; a feature that fails to apply is
@@ -349,6 +373,7 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
                 blank=_blank_mesh(beam),
                 edges=_brep_edges(beam.geometry),
                 blank_edges=_brep_edges(Brep.from_box(beam.blank)),
+                label_point=label_points[i],
             )
         )
 

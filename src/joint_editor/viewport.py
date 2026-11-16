@@ -374,6 +374,9 @@ class Viewport:
         self._analysis_tags: list[TextTag] = []
         # The Brep edges drawn for wireframe, replaced by every push.
         self._edge_lines: list = []
+        # Each beam's name, by role, and whether to draw them.
+        self._labels_shown = True
+        self._label_tags: list[TextTag] = []
 
     def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
@@ -497,6 +500,7 @@ class Viewport:
         self._shown_beam_meshes = shown
         for line in previous_edges:
             self._connection.remove_object(line)
+        self._push_labels(result)
 
         self._push_ref_sides(result)
         self._push_debug_marks(result)
@@ -523,6 +527,32 @@ class Viewport:
             raise ValueError(message)
         with self._push_lock:
             self._render_mode = mode
+            self._redraw()
+
+    def _push_labels(self, result: RunResult) -> None:
+        """Name every beam by its role, replacing the last push's names. Callers hold the push lock.
+
+        A beam with no role is named by its index. Each name carries its
+        beam's guid prefix, so it moves with the beam when that is dragged
+        aside (see `_owned_guid`).
+        """
+        for tag in self._label_tags:
+            self._connection.hide_tag(tag)
+        self._label_tags = []
+        if not self._labels_shown:
+            return
+        for index, beam in enumerate(result.beams):
+            if beam.label_point is None:
+                continue
+            tag = TextTag(point=self._scaled_point(beam.label_point), text=beam.role or f"beam {index}")
+            tag.guid = str(_owned_guid(self._last_mesh_by_index.get(index)))
+            self._connection.add_tag(tag)
+            self._label_tags.append(tag)
+
+    def show_labels(self, shown: bool) -> None:  # noqa: FBT001 - the toggle's value
+        """Name the beams by role, or not, from the last Run on."""
+        with self._push_lock:
+            self._labels_shown = shown
             self._redraw()
 
     def set_analysis(self, name: str | None) -> None:

@@ -524,3 +524,16 @@ def test_a_beam_carries_its_breps_edges_and_its_blanks_and_a_cut_tells_them_apar
 
     assert all(len(beam.blank_edges) == 12 for beam in result.beams)  # a box
     assert any(total(beam.edges) != pytest.approx(total(beam.blank_edges)) for beam in result.beams)
+
+
+def test_each_beam_is_named_on_top_and_away_from_the_other_beams():
+    fixture = t_fixture()
+    result = run(T_BUTT_JOINT_SOURCE, fixture)
+
+    for spec, beam in zip(fixture.beams, result.beams, strict=True):
+        middle = spec.centerline.midpoint
+        others = [s.centerline.midpoint for s in fixture.beams if s is not spec]
+        assert beam.label_point is not None
+        assert beam.label_point.z > middle.z  # above the beam, not inside it
+        # Further from the other beam than the beam's own middle is.
+        assert beam.label_point.distance_to_point(others[0]) > middle.distance_to_point(others[0])

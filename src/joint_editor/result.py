@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from compas.data import Data
     from compas.datastructures import Mesh
     from compas.geometry import Frame
+    from compas.geometry import Point
     from compas.geometry import Polyline
 
 
@@ -178,6 +179,10 @@ class BeamResult:
     `edges` and `blank_edges` are the Brep's own edges for each of those -
     the lines a cut actually made, which the meshes' triangulation hides -
     one polyline per edge, a straight one with two points.
+
+    `label_point` is where the viewport names the beam by its role: on its
+    top face, part way towards the end furthest from the other beams, so a
+    beam that ends at the joint is named away from it.
     """
 
     mesh: Mesh | None
@@ -188,6 +193,7 @@ class BeamResult:
     blank: Mesh | None = None
     edges: tuple[Polyline, ...] = field(default_factory=tuple)
     blank_edges: tuple[Polyline, ...] = field(default_factory=tuple)
+    label_point: Point | None = None
 
 
 @dataclass(frozen=True)

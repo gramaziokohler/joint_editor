@@ -586,3 +586,20 @@ def test_wireframe_draws_the_breps_edges_and_leaving_it_takes_them_away():
         pytest.approx(2 * VIEWER_SCALE)
     )
     assert all(edge in connection.removed for edge in edges)
+
+
+def test_every_beam_is_named_by_its_role_and_the_names_can_be_switched_off():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    beams = (
+        BeamResult(mesh=_mesh(), role="main_beam", live=True, label_point=Point(0, 0, 1)),
+        BeamResult(mesh=_mesh(), role=None, live=True, label_point=Point(0, 0, 2)),
+    )
+    viewport.push(RunResult(beams=beams))
+    names = [tag for tag in connection.tags if tag.text in ("main_beam", "beam 1")]
+    assert [tag.text for tag in names] == ["main_beam", "beam 1"]
+    # Carries its beam's guid prefix, so the viewer moves it with the beam.
+    assert names[0].guid[:19] == str(connection.calls[0][0].guid)[:19]
+
+    viewport.show_labels(False)
+    assert all(tag in connection.hidden_tags for tag in names)

@@ -431,6 +431,9 @@ the viewport implies by ghosting but never says, and holds the Knob below.
 Beside it, a separate **Display** box changes how the beams are drawn, never
 what a Run computes:
 
+- **Beam roles** — each beam named by its Role Binding (`main_beam`,
+  `cross_beam`, …, or `beam 0` without one), on its top face towards its free
+  end. A label moves with its beam when you drag the beam aside.
 - **Reference sides** — the indexed faces and their frames, on or off.
 - **Features** — off draws each beam's blank instead: the box the joint
   started from, extensions included, with no cuts.

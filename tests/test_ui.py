@@ -24,6 +24,7 @@ from joint_editor.ui import FEATURES
 from joint_editor.ui import FIXTURE
 from joint_editor.ui import GEOMETRY
 from joint_editor.ui import KNOB
+from joint_editor.ui import LABELS
 from joint_editor.ui import PARAM
 from joint_editor.ui import PROBE
 from joint_editor.ui import REF_SIDES
@@ -32,7 +33,7 @@ from joint_editor.ui import SAVE_PARAMS
 from joint_editor.ui import EditorPanel
 
 # The elements every panel has, in order, before anything the cursor adds.
-STANDING = [ENVIRONMENT, FIXTURE, REF_SIDES, FEATURES, RENDER, ANALYSIS, GEOMETRY]
+STANDING = [ENVIRONMENT, FIXTURE, LABELS, REF_SIDES, FEATURES, RENDER, ANALYSIS, GEOMETRY]
 
 def _beam(live: bool) -> BeamResult:
     # A Stale beam is one this Run produced no geometry for; the viewport
@@ -457,5 +458,5 @@ def test_a_parameter_dragged_to_the_end_of_its_range_gets_a_wider_one_in_the_sam
 def test_the_ways_of_looking_are_a_display_group_apart_from_the_joints_own_readouts():
     groups = {e["id"]: e.get("group") for e in EditorPanel().state()["elements"]}
 
-    assert {i for i, g in groups.items() if g == "display"} == {REF_SIDES, FEATURES, RENDER, ANALYSIS}
+    assert {i for i, g in groups.items() if g == "display"} == {LABELS, REF_SIDES, FEATURES, RENDER, ANALYSIS}
     assert groups[GEOMETRY] is None  # the main box, which carries no group at all

@@ -66,6 +66,7 @@ ANALYSIS = "analysis"
 # The box the ways of looking go in - ref sides, features, render mode,
 # analysis - apart from the readouts and controls for the joint itself.
 DISPLAY = "display"
+LABELS = "labels"
 ANALYSIS_OFF = "off"
 # One element per joint parameter, under this prefix and the parameter's name.
 PARAM = "param:"
@@ -138,6 +139,7 @@ class EditorPanel(Panel):
         on_render_mode: Callable[[str], None] | None = None,
         on_param: Callable[[str, Any], None] | None = None,
         on_analysis: Callable[[str | None], None] | None = None,
+        on_labels: Callable[[bool], None] | None = None,
         on_save_params: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
@@ -153,6 +155,7 @@ class EditorPanel(Panel):
         # The indexed ref-side frames: what you need while picking a side,
         # and in the way of the joint the rest of the time. Above the
         # Geometry readout, so the Knob still lands right under that.
+        self.add(Toggle(LABELS, "Beam roles", value=True, on_change=on_labels), DISPLAY)
         self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides), DISPLAY)
         # How the beams are drawn - ways of looking, so like the ref sides
         # they change the picture and never the Run. Off, Features shows each
