@@ -17,6 +17,7 @@ from joint_editor.result import RunResult
 from joint_editor.viewport import CAMERA_FOV
 from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
 from joint_editor.viewport import GHOST_MATERIAL
+from joint_editor.viewport import REF_SIDE_MATERIALS
 from joint_editor.viewport import VIEWER_SCALE
 from joint_editor.viewport import Viewport
 from joint_editor.viewport import _server_listening
@@ -135,7 +136,7 @@ def test_reports_false_when_nothing_is_listening():
 
 
 def _ref_side_beam(role: str) -> BeamResult:
-    frames = tuple(RefSideFrame(index=i + 1, frame=Frame.worldXY()) for i in range(6))
+    frames = tuple(RefSideFrame(index=i + 1, frame=Frame.worldXY(), xsize=100.0, ysize=40.0) for i in range(6))
     return BeamResult(mesh=_mesh(), role=role, live=True, ref_sides=frames)
 
 
@@ -146,9 +147,41 @@ def test_every_ref_side_is_drawn_as_three_axis_lines_and_one_tag():
     viewport.push(RunResult(beams=(_ref_side_beam("main_beam"),)))
 
     # one mesh push, plus 3 axis lines per ref side x 6 ref sides
-    assert len(connection.calls) == 1 + 3 * 6
+    assert len(connection.calls) == 1 + 4 * 6
     assert len(connection.tags) == 6
     assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
+
+
+def test_a_ref_side_is_highlighted_over_its_face_with_its_index_at_the_centre():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    side = RefSideFrame(index=1, frame=Frame.worldXY(), xsize=100.0, ysize=40.0)
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False, ref_sides=(side,)),)))
+
+    (patch,) = [g for g, m in connection.calls if m is REF_SIDE_MATERIALS[1]]
+    xs, ys, zs = zip(*(patch.vertex_coordinates(v) for v in patch.vertices()), strict=True)
+    assert (min(xs) + max(xs)) / 2 == pytest.approx(0.05)  # centred on the face, in viewer units
+    assert (min(ys) + max(ys)) / 2 == pytest.approx(0.02)
+    assert min(zs) > 0  # lifted off the face, along its outward z
+    (tag,) = connection.tags
+    assert (tag.point.x, tag.point.y) == pytest.approx((0.05, 0.02))
+
+
+def test_a_beams_ref_sides_carry_its_guid_prefix_so_the_viewer_can_move_them_with_it():
+    """The arrange plugin drags a beam aside in the browser and carries along
+    every object whose guid starts with the beam's first three groups."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.push(RunResult(beams=(_ref_side_beam("main_beam"), _ref_side_beam("cross_beam"))))
+
+    beams = [g for g, material in connection.calls if material is None]
+    owned = [g for g, material in connection.calls if material is not None] + connection.tags
+    prefixes = [str(beam.guid)[:19] for beam in beams]
+    assert len(set(prefixes)) == 2
+    assert sorted(str(o.guid)[:19] for o in owned) == sorted(prefixes * 6 * 5)
+    assert len({str(o.guid) for o in owned}) == len(owned)
 
 
 def test_a_second_live_run_removes_the_first_runs_mesh():
@@ -207,12 +240,12 @@ def test_a_second_run_replaces_the_first_runs_ref_side_frames():
 def test_ref_sides_are_drawn_even_for_a_stale_beam_with_no_mesh():
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)
-    frames = tuple(RefSideFrame(index=i + 1, frame=Frame.worldXY()) for i in range(6))
+    frames = tuple(RefSideFrame(index=i + 1, frame=Frame.worldXY(), xsize=100.0, ysize=40.0) for i in range(6))
 
     viewport.push(RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False, ref_sides=frames),)))
 
     assert len(connection.tags) == 6
-    assert len(connection.calls) == 3 * 6  # no mesh, only the ref-side axis lines
+    assert len(connection.calls) == 4 * 6  # no mesh, only the ref-side patches and axis lines
 
 
 def test_hide_ref_sides_takes_away_only_ref_side_geometry_not_beam_meshes():
@@ -223,7 +256,7 @@ def test_hide_ref_sides_takes_away_only_ref_side_geometry_not_beam_meshes():
 
     viewport.hide_ref_sides()
 
-    assert len(connection.removed) == 3 * 6
+    assert len(connection.removed) == 4 * 6
     assert len(connection.hidden_tags) == 6
     assert connection.calls[0][0] not in connection.removed  # the beam mesh itself is never touched
 
@@ -250,7 +283,7 @@ def test_show_ref_sides_redraws_the_last_runs():
     viewport.show_ref_sides()
 
     assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
-    assert len(connection.calls) == 1 + 3 * 6
+    assert len(connection.calls) == 1 + 4 * 6
 
 
 def test_a_debug_mark_is_pushed_labelled_and_distinguishable_from_beam_geometry():

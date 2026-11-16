@@ -165,7 +165,11 @@ def _ref_side_frames(beam: Beam) -> tuple[RefSideFrame, ...]:
     A function of the beam's blank alone, so it holds regardless of whether
     the Joint Module that produced `beam` ran successfully.
     """
-    return tuple(RefSideFrame(index=i + 1, frame=side) for i, side in enumerate(beam.ref_sides))
+    surfaces = [beam.side_as_surface(i) for i in range(len(beam.ref_sides))]
+    return tuple(
+        RefSideFrame(index=i + 1, frame=surface.frame, xsize=surface.xsize, ysize=surface.ysize)
+        for i, surface in enumerate(surfaces)
+    )
 
 
 def _stale_result(fixture: Fixture, failure: SyntaxFailure | LoadFailure) -> RunResult:

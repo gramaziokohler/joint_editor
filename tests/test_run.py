@@ -235,6 +235,8 @@ def test_every_beam_gets_one_ref_side_frame_per_side_with_the_correct_index():
         assert [rs.index for rs in beam.ref_sides] == [1, 2, 3, 4, 5, 6]
         for ref_side in beam.ref_sides:
             assert isinstance(ref_side.frame, Frame)
+            assert ref_side.xsize > 0
+            assert ref_side.ysize > 0
 
 
 def test_ref_side_frames_are_present_even_when_the_module_fails_to_load():

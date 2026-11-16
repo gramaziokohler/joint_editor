@@ -12,10 +12,12 @@ in the viewer's own terms per ADR-0010 rather than a bespoke "ghost" concept
 `compas_threejs` doesn't have. A beam ghosted before it ever had geometry has
 nothing to re-send and is simply skipped.
 
-Reference-side frames (issue 04) are drawn the same way: as ordinary
-`compas.geometry.Line`s (one per axis, colour-coded x/y/z) and `TextTag`s,
-`compas_threejs`'s own vocabulary rather than a bespoke "frame" concept -
-mirroring how ghosting reuses `Material` instead of inventing one.
+Reference sides (issue 04) are drawn the same way: each as a translucent
+`Mesh` patch over the whole face, its frame as ordinary `compas.geometry.
+Line`s (one per axis, colour-coded x/y/z) and its index as a `TextTag` at the
+face's centre - `compas_threejs`'s own vocabulary rather than a bespoke
+"frame" concept, mirroring how ghosting reuses `Material` instead of
+inventing one.
 
 Debug Marks (issue 05, ADR-0003) are pushed as-is - whatever COMPAS geometry
 the Joint Module handed `debug.show()` - under a colour distinct from a
@@ -43,6 +45,8 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import UUID
+from uuid import uuid4
 
 from compas.colors import Color
 from compas.datastructures import Mesh
@@ -79,6 +83,24 @@ GHOST_MATERIAL = Material(color=Color.grey(), transparent=True, opacity=0.25)
 # Fixed rather than scaled to a beam's cross-section: simple, and legible
 # across the range of member sizes this tool is used against.
 REF_SIDE_AXIS_LENGTH = 40.0
+
+# The patch over each ref side, one colour per index so neighbouring faces
+# read as separate sides rather than one tinted beam: all six are drawn at
+# once, so a single highlight colour would just recolour the beam. Translucent
+# so the beam and its cuts read through; none is the ghost grey or the Debug
+# Mark amber. Lifted off the face so it does not z-fight with it.
+REF_SIDE_MATERIALS = {
+    index: Material(color=color, transparent=True, opacity=0.5)
+    for index, color in {
+        1: Color(0.93, 0.35, 0.55),  # rose
+        2: Color(0.55, 0.85, 0.25),  # lime
+        3: Color(0.6, 0.4, 0.95),  # violet
+        4: Color(0.15, 0.7, 0.6),  # teal
+        5: Color(0.95, 0.95, 0.95),  # white
+        6: Color(0.3, 0.3, 0.4),  # slate
+    }.items()
+}
+REF_SIDE_PATCH_LIFT = 1.0
 
 # x/y/z, matching the red/green/blue convention `compas_threejs` itself uses
 # for its own axes helper.
@@ -156,6 +178,35 @@ def _drawable(geometry: Data) -> Data:
         frame.point + frame.xaxis * half + frame.yaxis * half,
         frame.point + frame.xaxis * -half + frame.yaxis * half,
     ]
+    return Mesh.from_vertices_and_faces([list(c) for c in corners], [[0, 1, 2, 3]])
+
+
+def _owned_guid(owner: Mesh | None) -> UUID:
+    """A fresh guid for something drawn for the beam `owner`, sharing its first three groups.
+
+    That shared prefix is how the viewer's arrange plugin (extension/webview/
+    arrange.ts) finds a beam's ref sides to carry along when the beam is
+    dragged aside: `compas_threejs` passes no metadata or name to the browser,
+    only the guid. Still fresh in its last two groups, so a ghosted beam that
+    keeps its guid across Runs never hands one out twice.
+
+    shortcut: ownership encoded in guids, upgrade to object metadata or a plugin
+    channel once compas_threejs carries either to the browser.
+    """
+    fresh = uuid4()
+    return fresh if owner is None else UUID(str(owner.guid)[:19] + str(fresh)[19:])
+
+
+def _ref_side_patch(frame: Frame, center: Point, xsize: float, ysize: float) -> Mesh:
+    """A quad over the whole of one ref side, lifted off the face. See `REF_SIDE_MATERIALS`.
+
+    Wound counter-clockwise about the frame's z, which points out of the beam,
+    so the patch faces the camera looking at that side.
+    """
+    half_x = frame.xaxis * (xsize / 2.0)
+    half_y = frame.yaxis * (ysize / 2.0)
+    lifted = center + frame.zaxis * REF_SIDE_PATCH_LIFT
+    corners = [lifted - half_x - half_y, lifted + half_x - half_y, lifted + half_x + half_y, lifted - half_x + half_y]
     return Mesh.from_vertices_and_faces([list(c) for c in corners], [[0, 1, 2, 3]])
 
 
@@ -267,7 +318,7 @@ class Viewport:
         self._last_mesh_by_index: dict[int, Mesh] = {}
         self._shown_beam_meshes: list[Mesh] = []
         self._framed = False
-        self._ref_side_lines: list[Line] = []
+        self._ref_side_geometry: list[Line | Mesh] = []
         self._ref_side_tags: list[TextTag] = []
         # Whether Runs draw ref sides at all, and the last Run's, to redraw
         # from when they are switched back on. Locked because the switch is
@@ -428,21 +479,23 @@ class Viewport:
         return True
 
     def _push_ref_sides(self, result: RunResult) -> None:
-        """Draw every beam's reference sides as oriented, indexed frames.
+        """Draw every beam's reference sides as highlighted, indexed faces with their frames.
 
         Present regardless of Run outcome, since a beam's `ref_sides` are
         `BeamResult.ref_sides`, always populated (see `joint_editor.run`).
 
-        Each axis is a colour-coded `Line` (x/y/z) sitting at the frame's
-        origin - on the face it indexes - and pointing along that side's own
-        axes rather than an arbitrary world orientation. The index is a
-        `TextTag`, a screen-space label that stays legible from any camera
-        angle, lifted slightly off the face along its normal so it reads in
-        front of the beam rather than embedded in it.
+        Each side is a patch covering the face in its index's colour from
+        `REF_SIDE_MATERIALS`, so which face an index names is visible at a
+        glance. Its frame's axes are
+        colour-coded `Line`s (x/y/z) at the frame's origin - the BTLx
+        reference corner every processing is measured from - pointing along
+        that side's own axes. The index is a `TextTag`, a screen-space label
+        legible from any camera angle, at the face's centre and lifted off it
+        along its normal so it reads in front of the beam.
 
-        Like beam meshes, the previous Run's frames are removed once this
-        Run's are up: every Run builds fresh `Line`s with fresh GUIDs, and
-        at 3 axes x 6 sides per beam they accumulate faster than anything
+        Like beam meshes, the previous Run's patches and axes are removed once
+        this Run's are up: every Run builds fresh ones with fresh GUIDs, and
+        at 4 objects x 6 sides per beam they accumulate faster than anything
         else on screen. Their tags can only be hidden.
 
         Nothing new is drawn while `hide_ref_sides` is in force - the
@@ -455,30 +508,41 @@ class Viewport:
     def _redraw_ref_sides(self) -> None:
         """Replace the drawn frames with the last Run's, or with nothing if hidden. Callers hold the lock."""
         result = self._ref_sides_result
-        previous_lines = self._ref_side_lines
+        previous_geometry = self._ref_side_geometry
         previous_tags = self._ref_side_tags
-        self._ref_side_lines = []
+        self._ref_side_geometry = []
         self._ref_side_tags = []
 
-        for beam in result.beams if self._ref_sides_shown and result is not None else ():
+        for index, beam in enumerate(result.beams if self._ref_sides_shown and result is not None else ()):
+            owner = self._last_mesh_by_index.get(index)
             for ref_side in beam.ref_sides:
                 frame = ref_side.frame
                 origin = frame.point
+                center = origin + frame.xaxis * (ref_side.xsize / 2.0) + frame.yaxis * (ref_side.ysize / 2.0)
+
+                patch = self._scaled(_ref_side_patch(frame, center, ref_side.xsize, ref_side.ysize))
+                patch._guid = _owned_guid(owner)  # noqa: SLF001 - compas has no guid setter
+                self._connection.add_geometry(patch, material=REF_SIDE_MATERIALS[ref_side.index])
+                self._ref_side_geometry.append(patch)
+
                 x_line = self._scaled(Line(origin, origin + frame.xaxis * REF_SIDE_AXIS_LENGTH))
                 y_line = self._scaled(Line(origin, origin + frame.yaxis * REF_SIDE_AXIS_LENGTH))
                 z_line = self._scaled(Line(origin, origin + frame.zaxis * REF_SIDE_AXIS_LENGTH))
+                for line in (x_line, y_line, z_line):
+                    line._guid = _owned_guid(owner)  # noqa: SLF001 - compas has no guid setter
                 self._connection.add_geometry(x_line, material=X_AXIS_MATERIAL)
                 self._connection.add_geometry(y_line, material=Y_AXIS_MATERIAL)
                 self._connection.add_geometry(z_line, material=Z_AXIS_MATERIAL)
-                self._ref_side_lines.extend((x_line, y_line, z_line))
+                self._ref_side_geometry.extend((x_line, y_line, z_line))
 
-                tag_point = self._scaled_point(origin + frame.zaxis * (REF_SIDE_AXIS_LENGTH * 0.25))
+                tag_point = self._scaled_point(center + frame.zaxis * (REF_SIDE_AXIS_LENGTH * 0.25))
                 tag = TextTag(point=tag_point, text=str(ref_side.index))
+                tag.guid = str(_owned_guid(owner))
                 self._connection.add_tag(tag)
                 self._ref_side_tags.append(tag)
 
-        for line in previous_lines:
-            self._connection.remove_object(line)
+        for geometry in previous_geometry:
+            self._connection.remove_object(geometry)
         for tag in previous_tags:
             self._connection.hide_tag(tag)
 

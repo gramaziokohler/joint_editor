@@ -27,7 +27,7 @@ export type RunEnvironment = { kind: "managed" } | { kind: "custom"; pythonPath:
  * but not in arbitrary settings - so a setting that wants to name a path
  * relative to the workspace has to do it here.
  */
-function expandWorkspaceFolder(value: string, resource: vscode.Uri): string {
+export function expandWorkspaceFolder(value: string, resource: vscode.Uri): string {
   const folder = vscode.workspace.getWorkspaceFolder(resource);
   if (!folder) {
     return value;

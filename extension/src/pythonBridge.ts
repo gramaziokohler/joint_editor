@@ -106,8 +106,9 @@ export class PythonBridge implements vscode.Disposable {
     cwd: string,
     private readonly log: Logger,
     private readonly events: BridgeEvents,
+    env: NodeJS.ProcessEnv = process.env,
   ) {
-    this.process = cp.spawn(pythonPath, ["-m", "joint_editor.server", ...args], { cwd });
+    this.process = cp.spawn(pythonPath, ["-m", "joint_editor.server", ...args], { cwd, env });
 
     // `ready` must have a failure path for every way startup can fail, or a
     // bridge that never comes up leaves `waitUntilReady()` pending forever

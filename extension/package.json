@@ -96,6 +96,15 @@
           "markdownDescription": "With `#jointEditor.environment#` set to `custom`: the interpreter to run Joint Modules in, overriding the one selected in VS Code. Supports `${workspaceFolder}`. Ignored in the managed environment.",
           "scope": "resource"
         },
+        "jointEditor.extraPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Folders put on `PYTHONPATH` for Joint Modules, ahead of the environment's packages - for a library of your own that the module imports, like a workshop's `src` folder. Supports `${workspaceFolder}`. Applies to both environments.",
+          "scope": "resource"
+        },
         "jointEditor.logFile": {
           "type": "string",
           "default": "",

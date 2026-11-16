@@ -183,6 +183,13 @@ viewport's Panel — always say which `compas_timber` that means
   uv pip install --python /path/to/.venv/bin/python -e /path/to/joint_editor
   ```
 
+A module that imports a library of yours that isn't installed (a workshop's own
+processings, say) needs it on the path in either environment:
+
+```json
+"jointEditor.extraPaths": ["${workspaceFolder}/my_lib/src"]
+```
+
 **Joint Editor: Rebuild Its Python Environment** starts the managed one over,
 if it ever gets into a state you don't trust. The F5 setup below uses a Custom
 Environment, so that what runs is this repo's editable `joint_editor` rather

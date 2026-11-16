@@ -93,8 +93,10 @@ BeamError = BeamJoiningFailure | FeatureFailure
 class RefSideFrame:
     """One BTLx reference side.
 
-    Its 1-based index and the frame positioned on the face it indexes,
-    oriented along that side's own axes (BTLx 2.2.0).
+    Its 1-based index, the frame positioned on the face it indexes,
+    oriented along that side's own axes (BTLx 2.2.0), and the face's extent
+    along that frame's x and y - the side spans `frame.point` to
+    `frame.point + xaxis * xsize + yaxis * ysize`.
 
     A beam's reference sides are a function of its blank alone - centerline,
     width, height - not of whether its joint computed anything, so this is
@@ -103,6 +105,8 @@ class RefSideFrame:
 
     index: int
     frame: Frame
+    xsize: float
+    ysize: float
 
 
 @dataclass(frozen=True)

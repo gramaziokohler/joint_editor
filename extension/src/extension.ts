@@ -13,7 +13,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { fixturePathForModule, moduleUriForFixture } from "./fixtures";
-import { runEnvironment, selectInterpreter, selectedInterpreter } from "./interpreter";
+import { expandWorkspaceFolder, runEnvironment, selectInterpreter, selectedInterpreter } from "./interpreter";
 import { JointModules } from "./jointModules";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
 import { ManagedEnvironment } from "./managedEnvironment";
@@ -136,7 +136,15 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   // bridge attaches and has nothing to open, but a bridge that somehow
   // found none must not launch a browser of its own.
   const args = ["--host", VIEWER_HOST, "--port", String(port), "--no-browser"];
-  log.info(`starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")} (cwd ${cwd})`);
+  const extraPaths = vscode.workspace
+    .getConfiguration("jointEditor", resource)
+    .get<string[]>("extraPaths", [])
+    .map((entry) => expandWorkspaceFolder(entry, resource));
+  const env = { ...process.env };
+  if (extraPaths.length > 0) {
+    env.PYTHONPATH = [...extraPaths, env.PYTHONPATH].filter(Boolean).join(path.delimiter);
+  }
+  log.info(`starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")} (cwd ${cwd}, PYTHONPATH ${env.PYTHONPATH ?? ""})`);
   const started = new PythonBridge(pythonPath, args, cwd, log, {
     onEdit: applyBufferEdit,
     onDiagnostics: (path, reported) => publishDiagnostics(vscode.Uri.file(path), reported),
@@ -148,7 +156,7 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
         originStatus.hide();
       }
     },
-  });
+  }, env);
   await started.waitUntilReady();
   log.info("bridge ready");
   showOrigin(started.origin, isManaged ? undefined : pythonPath);
@@ -611,7 +619,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("jointEditor.environment") || event.affectsConfiguration("jointEditor.pythonPath")) {
+      if (["environment", "pythonPath", "extraPaths"].some((key) => event.affectsConfiguration(`jointEditor.${key}`))) {
         log.info("environment settings changed; restarting the bridge");
         restartBridge();
         rerunActive();
