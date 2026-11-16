@@ -70,6 +70,10 @@ EVENT_URL = "/joint-editor/panel/event"
 _UNHELD = nullcontext()
 
 
+# The group an element is in unless `Panel.add` says otherwise.
+MAIN_GROUP = "main"
+
+
 class Element(ABC):
     """One thing in the panel, identified by an id the renderer echoes back.
 
@@ -87,6 +91,9 @@ class Element(ABC):
         # Set by `Panel.add`. Until then this element has no version to bump,
         # which is what lets one be configured before it is added.
         self._panel: Panel | None = None
+        # Which box the renderer draws this in (`Panel.add`). Elements in one
+        # group stay in declaration order; each group is a box of its own.
+        self.group = MAIN_GROUP
 
     @abstractmethod
     def props(self) -> dict:
@@ -94,7 +101,8 @@ class Element(ABC):
 
     def as_dict(self) -> dict:
         """Represent this element and its current value as the renderer sees it."""
-        return {"type": self.TYPE, "id": self.id, "label": self.label, **self.props()}
+        grouped = {} if self.group == MAIN_GROUP else {"group": self.group}
+        return {"type": self.TYPE, "id": self.id, "label": self.label, **grouped, **self.props()}
 
     def handle(self, value: Any) -> None:  # noqa: B027 - output-only elements ignore interactions
         """Apply an interaction from the renderer.
@@ -374,12 +382,14 @@ class Panel:
         with self._lock:
             return self._version
 
-    def add(self, element: E) -> E:
-        """Add `element` and return it.
+    def add(self, element: E, group: str = MAIN_GROUP) -> E:
+        """Add `element` to `group` and return it.
 
         Returned so the caller can keep the typed handle it needs to update
-        later.
+        later. A group other than the main one is drawn as its own box,
+        titled with the group's name.
         """
+        element.group = group
         with self._lock:
             if element.id in self._by_id:
                 message = f"duplicate element id {element.id!r}"

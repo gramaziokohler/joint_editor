@@ -63,6 +63,9 @@ REF_SIDES = "ref_sides"
 FEATURES = "features"
 RENDER = "render"
 ANALYSIS = "analysis"
+# The box the ways of looking go in - ref sides, features, render mode,
+# analysis - apart from the readouts and controls for the joint itself.
+DISPLAY = "display"
 ANALYSIS_OFF = "off"
 # One element per joint parameter, under this prefix and the parameter's name.
 PARAM = "param:"
@@ -150,12 +153,12 @@ class EditorPanel(Panel):
         # The indexed ref-side frames: what you need while picking a side,
         # and in the way of the joint the rest of the time. Above the
         # Geometry readout, so the Knob still lands right under that.
-        self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides))
+        self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides), DISPLAY)
         # How the beams are drawn - ways of looking, so like the ref sides
         # they change the picture and never the Run. Off, Features shows each
         # beam's blank: what the joint started from, extensions included.
-        self.add(Toggle(FEATURES, "Features", value=True, on_change=on_features))
-        self.add(Choice(RENDER, "Render", RENDER_MODES, on_change=on_render_mode))
+        self.add(Toggle(FEATURES, "Features", value=True, on_change=on_features), DISPLAY)
+        self.add(Choice(RENDER, "Render", RENDER_MODES, on_change=on_render_mode), DISPLAY)
         # compas_timber's geometry utilities, drawn for every pair of beams:
         # what a joint asks of its beams to pick a side or a direction,
         # shown rather than computed in your head (`joint_editor.analysis`).
@@ -165,7 +168,8 @@ class EditorPanel(Panel):
                 "Analysis",
                 (ANALYSIS_OFF, *ANALYSES),
                 on_change=lambda name: on_analysis(None if name == ANALYSIS_OFF else name) if on_analysis else None,
-            )
+            ),
+            DISPLAY,
         )
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.

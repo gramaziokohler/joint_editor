@@ -427,14 +427,16 @@ state that interaction produced. Interactions are not polled, so dragging a
 `Slider` reaches Python at once.
 
 The panel says whether the beams you're looking at are Live or Stale, which
-the viewport implies by ghosting but never says, and holds the Knob below. It
-also changes how the beams are drawn, never what a Run computes:
+the viewport implies by ghosting but never says, and holds the Knob below.
+Beside it, a separate **Display** box changes how the beams are drawn, never
+what a Run computes:
 
 - **Reference sides** — the indexed faces and their frames, on or off.
 - **Features** — off draws each beam's blank instead: the box the joint
   started from, extensions included, with no cuts.
-- **Render** — `shaded`, `wireframe`, or `ghosted` (see-through, so the
-  joint inside a beam shows).
+- **Render** — `shaded`, `wireframe` (the Brep's own edges, so a cut reads
+  as the lines it made rather than as its triangulation), or `ghosted`
+  (see-through, so the joint inside a beam shows).
 - **Analysis** — draws what compas_timber's geometry utilities answer for
   every pair of beams, in magenta, so you can see which side or direction a
   joint would pick ([analysis.py](src/joint_editor/analysis.py)):

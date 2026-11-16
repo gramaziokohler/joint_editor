@@ -55,7 +55,33 @@
   /* Room to grow downward-anchored without ever running off the top of the
    * viewport, whatever Python adds to the panel. */
   max-height: calc(100vh - 24px);
-  max-width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+}
+
+/* The boxes, one per group, side by side and bottom-aligned. */
+.je-boxes {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.je-boxes > .je-panel {
+  max-width: 320px;
+  max-height: calc(100vh - 24px);
+}
+
+.je-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.je-group-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.6;
 }
 
 .je-panel {

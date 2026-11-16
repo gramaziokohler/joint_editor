@@ -428,3 +428,11 @@ def test_a_choice_reports_changes_only_and_refuses_an_option_it_never_offered():
     assert choice.as_dict() == {"type": "choice", "id": "mode", "label": "Mode", "options": ["a", "b"], "value": "a"}
     with pytest.raises(ValueError, match="no option"):
         panel.handle("mode", "c")
+
+
+def test_an_element_added_to_a_group_says_so_and_one_in_the_main_group_does_not():
+    panel = Panel()
+    panel.add(Readout("a", "A"))
+    panel.add(Readout("b", "B"), "display")
+
+    assert [e.get("group") for e in panel.state()["elements"]] == [None, "display"]

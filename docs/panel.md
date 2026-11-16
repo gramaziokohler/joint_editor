@@ -53,6 +53,11 @@ self._ref_sides = self.add(
 
 Nothing in the browser changes. The next poll draws it.
 
+`add(element, group)` puts it in a box of its own: every group other than
+the main one is drawn as a separate box beside it, titled with the group's
+name. The ways of looking (ref sides, features, render, analysis) are
+`ui.DISPLAY`, kept apart from what is said about the joint itself.
+
 Two rules about the handler:
 
 - **Keep it to one quick call.** It runs on the server's thread while Runs are

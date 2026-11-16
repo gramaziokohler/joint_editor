@@ -452,3 +452,10 @@ def test_a_parameter_dragged_to_the_end_of_its_range_gets_a_wider_one_in_the_sam
     assert panel[PARAM + "setback"] is slider
     assert _element(panel, PARAM + "setback")["max"] == 2.0
     assert [e["id"] for e in panel.state()["elements"]][-2:] == [PARAM + "setback", PARAM + "depth"]
+
+
+def test_the_ways_of_looking_are_a_display_group_apart_from_the_joints_own_readouts():
+    groups = {e["id"]: e.get("group") for e in EditorPanel().state()["elements"]}
+
+    assert {i for i, g in groups.items() if g == "display"} == {REF_SIDES, FEATURES, RENDER, ANALYSIS}
+    assert groups[GEOMETRY] is None  # the main box, which carries no group at all

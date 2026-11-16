@@ -181,9 +181,25 @@ function start() {
   document.documentElement.classList.add("je-chrome-hidden");
 
   const overlay = element("div", "je-overlay", document.body);
-  const panel = element("div", "je-panel", overlay);
+  const boxes = element("div", "je-boxes", overlay);
   const offline = element("div", "je-notice", overlay);
   offline.textContent = "bridge offline";
+
+  // One box per group, side by side, the main one first. A group other than
+  // the main one is titled with its name.
+  const groups = new Map(); // group name -> { box, body }
+  const groupFor = (name = "main") => {
+    let group = groups.get(name);
+    if (group) return group;
+    const box = element("div", "je-panel", boxes);
+    box.dataset.group = name;
+    if (name !== "main") element("div", "je-group-title", box).textContent = name;
+    const body = element("div", "je-group-body", box);
+    group = { box, body };
+    groups.set(name, group);
+    return group;
+  };
+  groupFor("main");
 
   const nodes = new Map(); // element id -> { type, root, apply }
   let version = null;
@@ -199,7 +215,7 @@ function start() {
     // to re-render even if the version has not moved since.
     version = null;
   };
-  panel.addEventListener("pointerdown", (event) => {
+  boxes.addEventListener("pointerdown", (event) => {
     const node = event.target.closest("[data-element-id]");
     held = node ? node.dataset.elementId : null;
   });
@@ -214,7 +230,7 @@ function start() {
     version = state.version;
 
     const present = new Set();
-    let previous = null;
+    const previous = new Map(); // group name -> the node placed last in it
     for (const spec of state.elements) {
       present.add(spec.id);
       let node = nodes.get(spec.id);
@@ -223,18 +239,22 @@ function start() {
         node = create(spec);
         nodes.set(spec.id, node);
       }
-      // Python's declaration order is the panel's order, including when an
-      // element is added between two that already exist.
-      const slot = previous ? previous.root.nextSibling : panel.firstChild;
-      if (slot !== node.root) panel.insertBefore(node.root, slot);
+      // Python's declaration order is the order within a group, including
+      // when an element is added between two that already exist.
+      const name = spec.group || "main";
+      const { body } = groupFor(name);
+      const last = previous.get(name);
+      const slot = last ? last.root.nextSibling : body.firstChild;
+      if (slot !== node.root) body.insertBefore(node.root, slot);
       if (spec.id !== held) node.apply(spec);
-      previous = node;
+      previous.set(name, node);
     }
     for (const [id, node] of nodes) {
       if (present.has(id)) continue;
       node.root.remove();
       nodes.delete(id);
     }
+    for (const { box, body } of groups.values()) box.hidden = !body.firstChild;
   };
 
   const post = throttle(async (id, value) => {
