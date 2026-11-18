@@ -129,7 +129,7 @@
     "package": "vsce package --allow-missing-repository"
   },
   "devDependencies": {
-    "@compas-dev/compas-threejs-ts": "file:webview/compas-threejs-ts-pr41-3acfd82.tgz",
+    "@compas-dev/compas-threejs-ts": "^2.0.0",
     "@types/node": "^20.11.0",
     "@types/three": "^0.182.0",
     "@types/vscode": "^1.85.0",

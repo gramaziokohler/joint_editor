@@ -264,7 +264,7 @@ wheels = [
 
 [[package]]
 name = "compas-threejs"
-version = "1.1.2"
+version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "compas" },
@@ -276,9 +276,9 @@ dependencies = [
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "websockets", version = "17.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d4/97/a70f768e98968d66b9f1b06a56b83f8be8ca308be79214c96709ab6be1c9/compas_threejs-1.1.2.tar.gz", hash = "sha256:898d83c622ff6dfec7f5259723f0b1f2077a2df29601528908a52bd28f42ad37", size = 687006, upload-time = "2026-10-13T09:28:43.912Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b6/19/1bcdcf67a6b7693af9f0383c46a2854a3e4bc7f13c1f8f5876a2b8df4877/compas_threejs-2.0.0.tar.gz", hash = "sha256:198b6dc1d81af4045176baf2d9c55faa753cf43e17e5ce92c971fdf12655d36b", size = 743538, upload-time = "2026-11-17T08:14:03.208Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e6/ab/a681df08e3b6a91c6e3cdd0ed366c58aa9e1b4e5342fa069abc8620860e6/compas_threejs-1.1.2-py3-none-any.whl", hash = "sha256:eb4497ef1e54001b162d89b06c37731a83ec100118cc6b050778fca54398aba3", size = 694771, upload-time = "2026-10-13T09:28:42.191Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/fe/6982622d7ffdf0a44c7507d50d79dae0f651a5e95c715159aaf47a2b941a/compas_threejs-2.0.0-py3-none-any.whl", hash = "sha256:0c64a631abd3824849ff8682e83c13b1dae3b571a23f45b62a66d9fd8fb23c94", size = 748152, upload-time = "2026-11-17T08:14:01.452Z" },
 ]
 
 [[package]]
@@ -378,7 +378,7 @@ dev = [
 requires-dist = [
     { name = "compas", specifier = ">=2.15.1" },
     { name = "compas-brep", extras = ["occ"], specifier = ">=0.4.2" },
-    { name = "compas-threejs" },
+    { name = "compas-threejs", specifier = ">=2,<3" },
     { name = "compas-timber", specifier = "==3.0.2" },
     { name = "joint-editor-debug", editable = "packages/joint-editor-debug" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },

@@ -13,7 +13,8 @@ dependencies = [
     # compas_pb is not imported here - it is the wire format between
     # compas_threejs's Python side and its bundled frontend (ADR-0006), so
     # the released compas_threejs is what gets to constrain it (>=1,<2).
-    "compas_threejs",
+    # 2.x is the release with viewer plugins, matching the npm viewer.
+    "compas_threejs>=2,<3",
     # The debug-draw channel (ADR-0003, issue 05): a separate, tiny package
     # so a Joint Module's `import debug` stays a real import that still
     # resolves when the file is dropped into another installed package.
