@@ -212,6 +212,23 @@ def _drawable(geometry: Data) -> Data:
     return Mesh.from_vertices_and_faces([list(c) for c in corners], [[0, 1, 2, 3]])
 
 
+# The last two groups of every beam mesh's guid. The arrange plugin (extension/webview/
+# arrange.ts) keeps whatever ends in them pickable, in every render mode: see `_beam_guid`.
+BEAM_GUID_TAIL = "bea3-000000000000"
+
+
+def _beam_guid() -> UUID:
+    """A fresh guid for a beam's mesh, ending in `BEAM_GUID_TAIL`.
+
+    The arrange plugin lets clicks through see-through objects - the ref-side
+    patches lying on a beam - but a beam is see-through too in wireframe,
+    ghosted or Stale, and must still be the one a click picks. Fresh in its
+    first three groups, which is what the things drawn for it share
+    (`_owned_guid`).
+    """
+    return UUID(str(uuid4())[:19] + BEAM_GUID_TAIL)
+
+
 def _owned_guid(owner: Mesh | None) -> UUID:
     """A fresh guid for something drawn for the beam `owner`, sharing its first three groups.
 
@@ -480,12 +497,14 @@ class Viewport:
                 # re-sends the object the viewer already knows.
                 features = self._features_shown or beam.blank is None
                 mesh = self._scaled(beam.mesh if features else beam.blank)
+                mesh._guid = _beam_guid()  # noqa: SLF001 - compas has no guid setter
                 self._last_mesh_by_index[index] = mesh
                 self._connection.add_geometry(mesh, material=material)
                 shown.append(mesh)
                 if self._render_mode == "wireframe":
                     for edge in beam.edges if features else beam.blank_edges:
                         line = self._scaled(edge)
+                        line._guid = _owned_guid(mesh)  # noqa: SLF001 - dragged aside with its beam
                         self._connection.add_geometry(line, material=WIREFRAME_MATERIAL)
                         self._edge_lines.append(line)
             else:

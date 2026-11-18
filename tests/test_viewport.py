@@ -16,6 +16,7 @@ from joint_editor.result import DebugMark
 from joint_editor.result import RefSideFrame
 from joint_editor.result import RunResult
 from joint_editor.viewport import ANALYSIS_MATERIALS
+from joint_editor.viewport import BEAM_GUID_TAIL
 from joint_editor.viewport import BEAM_MATERIALS
 from joint_editor.viewport import CAMERA_FOV
 from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
@@ -184,6 +185,8 @@ def test_a_beams_ref_sides_carry_its_guid_prefix_so_the_viewer_can_move_them_wit
     owned = [g for g, material in connection.calls if material is not None] + connection.tags
     prefixes = [str(beam.guid)[:19] for beam in beams]
     assert len(set(prefixes)) == 2
+    assert all(str(beam.guid).endswith(BEAM_GUID_TAIL) for beam in beams)  # pickable in every render mode
+    assert not any(str(o.guid).endswith(BEAM_GUID_TAIL) for o in owned)
     assert sorted(str(o.guid)[:19] for o in owned) == sorted(prefixes * 6 * 5)
     assert len({str(o.guid) for o in owned}) == len(owned)
 
@@ -580,6 +583,9 @@ def test_wireframe_draws_the_breps_edges_and_leaving_it_takes_them_away():
     viewport.set_render_mode("wireframe")
     edges = [sent for sent, material in connection.calls if material is WIREFRAME_MATERIAL]
     assert len(edges) == 2
+    (mesh,) = [sent for sent, material in connection.calls if material is BEAM_MATERIALS["wireframe"]]
+    assert all(str(edge.guid)[:19] == str(mesh.guid)[:19] for edge in edges)  # dragged aside with their beam
+    assert str(mesh.guid).endswith(BEAM_GUID_TAIL)
 
     viewport.show_features(False)
     assert [sent for sent, material in connection.calls if material is WIREFRAME_MATERIAL][2:][0].length == (

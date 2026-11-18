@@ -18,6 +18,8 @@ const home = new Map<THREE.Object3D, THREE.Matrix4>();
 /** Everything carried along with a moved beam, with the placement it arrived with. */
 const followerHome = new Map<THREE.Object3D, THREE.Matrix4>();
 const movedCount = ref(0);
+/** The last two groups of every beam mesh's guid (`BEAM_GUID_TAIL` in viewport.py). */
+const BEAM_GUID_TAIL = "bea3-000000000000";
 
 function place(object: THREE.Object3D, matrix: THREE.Matrix4): void {
   matrix.decompose(object.position, object.quaternion, object.scale);
@@ -93,24 +95,25 @@ function installGizmo(viewer: PluginViewer): () => void {
     if (object) controls.attach(object);
     else controls.detach();
   });
-  // Only opaque meshes are moved: lines are picked from a whole scene unit away, so a ref-side frame
-  // would take the click meant for the beam it sits on, and a see-through mesh - a ref-side patch
-  // lying on a beam, or a ghosted beam - is clicked through to whatever is behind it.
+  // Only beams and opaque meshes are moved: lines are picked from a whole scene unit away, so a
+  // ref-side frame would take the click meant for the beam it sits on, and a see-through ref-side
+  // patch lying on a beam is clicked through to it. A beam is picked whatever it looks like:
+  // see-through in wireframe, ghosted, or Stale.
   const unpickable = new WeakSet<THREE.Object3D>();
   const isOpaqueMesh = (object: THREE.Object3D): boolean => {
     const mesh = object as THREE.Mesh;
     return mesh.isMesh === true && ![mesh.material].flat().some((material) => material.transparent);
   };
-  const onlyOpaqueMeshesPickable = (): void => {
+  const onlyBeamsAndOpaqueMeshesPickable = (): void => {
     for (const { guid, object } of three.objects()) {
-      if (isOpaqueMesh(object) || unpickable.has(object)) continue;
+      if (guid.endsWith(BEAM_GUID_TAIL) || isOpaqueMesh(object) || unpickable.has(object)) continue;
       viewer.objects.setPickable(guid, false);
       unpickable.add(object);
     }
   };
   // A click on a gizmo handle must not pick, or deselect, anything.
   const removeGuard = three.addPickGuard(() => {
-    onlyOpaqueMeshesPickable();
+    onlyBeamsAndOpaqueMeshesPickable();
     return controls.dragging || controls.axis !== null;
   });
   const pruning = window.setInterval(forgetReplaced, 500);
