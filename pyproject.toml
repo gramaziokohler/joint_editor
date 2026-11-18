@@ -8,7 +8,7 @@ dependencies = [
     "compas>=2.15.1",
     # 3.0.0 is the first release on compas_brep, so the git fallback of
     # ADR-0009 is no longer needed.
-    "compas_timber==3.0.0",
+    "compas_timber==3.0.2",
     "compas_brep[occ]>=0.4.2",
     # compas_pb is not imported here - it is the wire format between
     # compas_threejs's Python side and its bundled frontend (ADR-0006), so
