@@ -28,125 +28,378 @@
   display: none !important;
 }
 
-/* Our own overlay. Sits above the canvas without taking pointer events, so
- * orbiting the model still works everywhere the panel is not.
+/* Same caveat: `#openObjectBar` is the viewer's bottom-right button, placed by
+ * the bundle at 40px from the corner. Moved to clear our status bar and line
+ * up with the card, and drawn as one of our widgets. */
+.je-chrome-hidden #openObjectBar {
+  bottom: 38px !important;
+  right: 16px !important;
+  color: var(--je-text) !important;
+  background: var(--je-surface) !important;
+  border: 1px solid var(--je-border) !important;
+  border-radius: 8px !important;
+}
+
+/* Our own overlay, in three places: the ways of looking in one toolbar, top
+ * centre; what holds for the session in a status bar along the bottom; the
+ * joint's parameters and whatever the cursor is on in a card, bottom left.
  *
- * Bottom-left, not top-left: the stock `.toolbar` is `width: 100%` in normal
- * flow at the top of the app, and `.object-info` takes the full right edge,
- * so the top-left corner is not the free space it looks like.
+ * Colours are VS Code's own (`--vscode-*`, set on <html> in a webview), each
+ * with a fallback for the browser path (`joint-editor run`), which has none:
+ * the fallbacks are VS Code Dark Modern. Colour is for status only - "on" is
+ * the button background, never green.
  *
  * The z-index is chosen against the layers the bundle actually uses - 1000
  * (`#openbar`, `.object-info`), 1001 (`.toolbar`), 1105 (`.theme-indicator`),
  * and 4000/4100/5000 for dropdowns and modals. Above the ordinary chrome, so
- * the panel is never silently covered; below the modal layers, which should
+ * the overlay is never silently covered; below the modal layers, which should
  * still be able to cover it. Same caveat as the hiding rules above: these are
  * observed values from a build, not a documented scale. */
+:root {
+  --je-surface: var(--vscode-editorWidget-background, #202020);
+  --je-border: var(--vscode-widget-border, #313131);
+  --je-bar: var(--vscode-statusBar-background, #181818);
+  --je-bar-border: var(--vscode-statusBar-border, #2b2b2b);
+  --je-text: var(--vscode-foreground, #cccccc);
+  --je-muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --je-control: var(--vscode-input-background, #2b2b2b);
+  --je-track: var(--vscode-input-background, #3c3c3c);
+  --je-on: var(--vscode-button-background, #0078d4);
+  --je-on-text: var(--vscode-button-foreground, #ffffff);
+  --je-ok: var(--vscode-testing-iconPassed, #73c991);
+  --je-warn: var(--vscode-editorWarning-foreground, #cca700);
+  --je-bad: var(--vscode-editorError-foreground, #f14c4c);
+  --je-idle: var(--vscode-disabledForeground, #8b8b8b);
+  --je-font: var(--vscode-font-family, Inter, system-ui, -apple-system, sans-serif);
+  --je-mono: var(--vscode-editor-font-family, "JetBrains Mono", ui-monospace, monospace);
+  --je-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+/* Sits above the canvas without taking pointer events, so orbiting the model
+ * still works everywhere the overlay draws nothing. */
 .je-overlay {
   position: fixed;
-  bottom: 12px;
-  left: 12px;
+  inset: 0;
   z-index: 1102;
   pointer-events: none;
-  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-family: var(--je-font);
   font-size: 12px;
-  line-height: 1;
-  color: #f4f4f5;
+  line-height: 1.2;
+  color: var(--je-text);
+}
 
-  /* Room to grow downward-anchored without ever running off the top of the
-   * viewport, whatever Python adds to the panel. */
-  max-height: calc(100vh - 24px);
+.je-overlay [hidden] {
+  display: none !important;
+}
+
+.je-toolbar,
+.je-card,
+.je-status {
+  position: absolute;
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.je-toolbar,
+.je-card {
+  background: var(--je-surface);
+  border: 1px solid var(--je-border);
+  border-radius: 8px;
+  box-shadow: var(--je-shadow);
+}
+
+/* ---- toolbar ------------------------------------------------------------------------------ */
+
+.je-toolbar {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   max-width: calc(100vw - 24px);
-}
-
-/* The boxes, one per group, side by side and bottom-aligned. */
-.je-boxes {
+  height: 40px;
+  padding: 0 8px;
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
 }
 
-.je-boxes > .je-panel {
-  max-width: 320px;
-  max-height: calc(100vh - 24px);
+.je-toolbar:not(:has(.je-element, .je-toolbar-plugins > *)) {
+  display: none;
 }
 
-.je-group-body {
+/* A group and the plugins' mount point lay their children out in the bar
+ * itself, so one gap and one divider rule hold for all of them. */
+.je-toolbar .je-group,
+.je-toolbar .je-group-body,
+.je-toolbar-plugins {
+  display: contents;
+}
+
+.je-toolbar .je-group-head {
+  display: none;
+}
+
+/* Thin dividers between the groups: the icon toggles, then each control. */
+.je-toolbar .je-choice::before,
+.je-toolbar-plugins > :not(.je-reset-placements)::before {
+  content: "";
+  width: 1px;
+  height: 20px;
+  margin-right: 2px;
+  background: var(--je-track);
+}
+
+.je-toolbar .je-toggle + .je-toggle {
+  margin-left: -6px; /* the icon toggles sit 4px apart, not the bar's 10 */
+}
+
+/* Last in the bar, whichever plugin mounted first. */
+.je-reset-placements {
+  order: 1;
+}
+
+.je-icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  color: var(--je-text);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.je-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.je-icon-button:hover {
+  background: var(--je-control);
+}
+
+.je-icon-button[aria-pressed="true"] {
+  color: var(--je-on-text);
+  background: var(--je-on);
+}
+
+/* ---- status bar --------------------------------------------------------------------------- */
+
+.je-status {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 26px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  white-space: nowrap;
+  background: var(--je-bar);
+  border-top: 1px solid var(--je-bar-border);
+}
+
+.je-status .je-group,
+.je-status .je-group-body {
+  display: contents;
+}
+
+.je-status .je-group-head {
+  display: none;
+}
+
+.je-status .je-element {
+  gap: 6px;
+}
+
+/* Left: what the Runs use. Right: what they made. */
+.je-status .je-element:last-child {
+  margin-left: auto;
+}
+
+.je-status .je-value {
+  font-weight: 400;
+}
+
+.je-status .je-label.je-mono + .je-value {
+  color: var(--je-muted);
+}
+
+.je-offline {
+  display: none;
+  order: 1;
+  color: var(--je-bad);
+}
+
+.je-overlay[data-connection="offline"] .je-offline {
+  display: inline;
+}
+
+/* ---- card --------------------------------------------------------------------------------- */
+
+.je-card {
+  left: 12px;
+  bottom: 38px;
+  width: 300px;
+  max-height: calc(100vh - 38px - 64px);
+  overflow-y: auto;
+  padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
+/* Between visible sections only: the main group comes first and is usually empty. */
+.je-card .je-group:not([hidden]) ~ .je-group:not([hidden]) {
+  border-top: 1px solid var(--je-control);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.je-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 4px;
+}
+
+/* The only uppercase text in the overlay. */
 .je-group-title {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0.6;
+  color: var(--je-muted);
 }
 
-.je-panel {
-  pointer-events: auto;
+.je-group-detail {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: var(--je-mono);
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--je-control);
+}
+
+.je-card .je-group-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  background: rgba(24, 24, 27, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  /* The viewer's own background is user-settable, so the panel cannot
-   * assume a dark scene behind it - blurring whatever is there keeps the
-   * text readable over a light background too. */
-  backdrop-filter: blur(8px);
-  overflow-y: auto;
 }
 
-/* An empty panel is a box with nothing in it, which the renderer hides
- * outright - but the border and padding would still paint for the one frame
- * before the first poll lands. */
-.je-panel:empty {
-  display: none;
+/* One row per element: label, control, value. Python names are mono. */
+.je-card .je-element {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 40px;
+  column-gap: 10px;
+  align-items: center;
+  min-height: 28px;
 }
+
+.je-card .je-label {
+  font-family: var(--je-mono);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.je-card .je-readout {
+  grid-template-columns: 96px auto minmax(0, 1fr);
+}
+
+.je-card .je-readout .je-dot {
+  order: 1;
+}
+
+.je-card .je-readout .je-label {
+  order: 0;
+}
+
+.je-card .je-readout .je-value {
+  order: 2;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.je-card .je-toggle {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.je-card .je-button {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+.je-card .je-choice {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+/* ---- elements ----------------------------------------------------------------------------- */
 
 .je-element {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 16px;
 }
 
 .je-label {
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 400;
   white-space: nowrap;
 }
 
-.je-value {
-  opacity: 0.7;
-  font-variant-numeric: tabular-nums;
-  margin-left: auto;
-  text-align: right;
+.je-toolbar .je-label {
+  color: var(--je-muted);
 }
 
-/* Live and Stale are the domain's own words (CONTEXT.md), so a readout uses
- * them rather than inventing a third vocabulary for the same state. The dot
- * is what carries the tone; the words carry the detail. */
+.je-value {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.je-mono {
+  font-family: var(--je-mono);
+  font-size: 11.5px;
+}
+
+/* The tone, as a dot or as the colour of an icon. */
 .je-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex: none;
-  background: #71717a;
+  background: var(--je-idle);
 }
 
-.je-element[data-tone="ok"] .je-dot { background: #22c55e; }
-.je-element[data-tone="warn"] .je-dot { background: #f59e0b; }
-.je-element[data-tone="bad"] .je-dot { background: #ef4444; }
-.je-element[data-tone="muted"] .je-dot { background: #71717a; }
+.je-icon {
+  display: inline-flex;
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.je-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.je-element[data-tone="ok"] .je-dot { background: var(--je-ok); }
+.je-element[data-tone="warn"] .je-dot { background: var(--je-warn); }
+.je-element[data-tone="bad"] .je-dot { background: var(--je-bad); }
+.je-element[data-tone="muted"] .je-dot { background: var(--je-idle); }
+.je-element[data-tone="ok"] .je-icon { color: var(--je-ok); }
+.je-element[data-tone="warn"] .je-icon { color: var(--je-warn); }
+.je-element[data-tone="bad"] .je-icon { color: var(--je-bad); }
 
 .je-checkbox {
-  accent-color: #22c55e;
+  accent-color: var(--je-on);
   margin: 0;
-  flex: none;
   cursor: pointer;
 }
 
@@ -156,80 +409,93 @@
 
 .je-button {
   font: inherit;
-  color: inherit;
-  width: 100%;
-  padding: 5px 10px;
-  border-radius: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--je-text);
+  background: var(--je-control);
+  border: 1px solid var(--je-border);
 }
 
 .je-button:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--je-track);
 }
 
+/* Every one-of-N: Render, Analysis and the Section axis. */
 .je-segments {
   display: flex;
-  margin-left: auto;
+  gap: 2px;
+  padding: 2px;
   border-radius: 6px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--je-control);
 }
 
 .je-segment {
   font: inherit;
-  color: inherit;
-  padding: 2px 8px;
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.06);
+  height: 24px;
+  padding: 0 9px;
   border: none;
-}
-
-.je-segment + .je-segment {
-  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  color: var(--je-text);
+  background: transparent;
+  cursor: pointer;
 }
 
 .je-segment:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--je-track);
 }
 
 .je-segment[aria-pressed="true"] {
-  background: rgba(34, 197, 94, 0.35);
+  color: var(--je-on-text);
+  background: var(--je-on);
 }
 
-/* A Sweep is a drag, so the track gets the row's spare width and the value
- * sits at the end where it does not reflow as the number's width changes. */
+/* A native range, with its filled part painted from `--je-fill` (set by
+ * whoever moves it), since WebKit cannot colour that part on its own. */
 .je-range {
-  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
   min-width: 90px;
-  accent-color: #22c55e;
+  height: 4px;
+  margin: 0;
+  border-radius: 2px;
+  outline: none;
   cursor: pointer;
+  background: linear-gradient(to right, var(--je-on) var(--je-fill, 0%), var(--je-track) 0);
 }
 
-.je-slider .je-value {
-  min-width: 3.5em;
+.je-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1.5px solid var(--je-on);
+}
+
+.je-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: #ffffff;
+  border: 1.5px solid var(--je-on);
+}
+
+.je-range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--je-on);
+  outline-offset: 1px;
+}
+
+.je-toolbar .je-range {
+  width: 120px;
 }
 
 /* Offline: the elements stay on screen rather than vanishing, because what
- * they last said is still what the viewport last drew. Dimmed and captioned,
- * so nobody reads a stale value as a current one. */
-.je-overlay[data-connection="offline"] .je-panel {
+ * they last said is still what the viewport last drew. Dimmed, and the status
+ * bar says why, so nobody reads a stale value as a current one. */
+.je-overlay[data-connection="offline"] .je-toolbar,
+.je-overlay[data-connection="offline"] .je-card {
   opacity: 0.45;
   pointer-events: none;
-}
-
-.je-notice {
-  display: none;
-  margin-top: 6px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  color: #fca5a5;
-  background: rgba(24, 24, 27, 0.82);
-  border: 1px solid rgba(239, 68, 68, 0.35);
-  backdrop-filter: blur(8px);
-}
-
-.je-overlay[data-connection="offline"] .je-notice {
-  display: block;
 }

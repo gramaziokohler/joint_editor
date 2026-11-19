@@ -8,10 +8,12 @@
  * carries its ref sides - patches, axes and labels - along with it.
  */
 import type { PluginViewer } from "@compas-dev/compas-threejs-ts";
-import { Button, definePlugin } from "@compas-dev/compas-threejs-ts";
+import { definePlugin } from "@compas-dev/compas-threejs-ts";
 import type * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import { defineComponent, h, ref } from "vue";
+import { h, ref } from "vue";
+
+import { inToolbar } from "./toolbar";
 
 /** Every moved beam, with the placement it arrived with. */
 const home = new Map<THREE.Object3D, THREE.Matrix4>();
@@ -128,13 +130,14 @@ function installGizmo(viewer: PluginViewer): () => void {
   };
 }
 
-const ResetButton = defineComponent(() => () => {
+// The overlay's CSS puts it last in the toolbar, whichever plugin mounts first.
+const ResetButton = inToolbar(() => {
   const count = movedCount.value;
   if (count === 0) return null;
   return h(
-    Button,
-    { variant: "secondary", size: "sm", class: "je-reset-placements", title: "Put every moved beam back where the joint has it.", onClick: resetPlacements },
-    () => `↺ reset ${count === 1 ? "1 moved beam" : `${count} moved beams`}`,
+    "button",
+    { type: "button", class: "je-button je-reset-placements", title: "Put every moved beam back where the joint has it.", onClick: resetPlacements },
+    `↺ reset ${count === 1 ? "1 moved beam" : `${count} moved beams`}`,
   );
 });
 

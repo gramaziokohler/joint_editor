@@ -73,6 +73,33 @@ _UNHELD = nullcontext()
 # The group an element is in unless `Panel.add` says otherwise.
 MAIN_GROUP = "main"
 
+# Where on the viewport a group is drawn. The renderer has one container per
+# slot (`overlay.js`), and draws a type differently where the slot needs it -
+# a toggle is an icon button in the toolbar and a checkbox in the card.
+SLOTS = ("toolbar", "status", "card")
+
+
+class Group:
+    """Where a group of elements is drawn, and what the card heads it with.
+
+    `title` and `detail` are only drawn in the card: the title as the
+    section's heading, the detail as a chip beside it ("line 119").
+    """
+
+    def __init__(self, name: str, slot: str = "card", title: str | None = None) -> None:
+        if slot not in SLOTS:
+            message = f"unknown slot {slot!r}, expected one of {SLOTS}"
+            raise ValueError(message)
+        self.name = name
+        self.slot = slot
+        self.title = title
+        self.detail: str | None = None
+
+    def as_dict(self) -> dict:
+        """The group as the renderer sees it; absent fields are left out."""
+        extra = {key: value for key, value in (("title", self.title), ("detail", self.detail)) if value is not None}
+        return {"name": self.name, "slot": self.slot, **extra}
+
 
 class Element(ABC):
     """One thing in the panel, identified by an id the renderer echoes back.
@@ -91,8 +118,8 @@ class Element(ABC):
         # Set by `Panel.add`. Until then this element has no version to bump,
         # which is what lets one be configured before it is added.
         self._panel: Panel | None = None
-        # Which box the renderer draws this in (`Panel.add`). Elements in one
-        # group stay in declaration order; each group is a box of its own.
+        # Which group this is drawn in (`Panel.add`), and so which slot.
+        # Elements in one group stay in declaration order.
         self.group = MAIN_GROUP
 
     @abstractmethod
@@ -139,11 +166,26 @@ class Readout(Element):
     TYPE = "readout"
     TONES = ("ok", "warn", "bad", "muted")
 
-    def __init__(self, id: str, label: str, value: str = "", tone: str = "muted") -> None:
+    def __init__(
+        self,
+        id: str,
+        label: str,
+        value: str = "",
+        tone: str = "muted",
+        *,
+        icon: str | None = None,
+        mono: str | None = None,
+    ) -> None:
         super().__init__(id, label)
         self._check_tone(tone)
         self.value = value
         self.tone = tone
+        # Drawn instead of the tone dot where the slot has room for an icon.
+        self.icon = icon
+        # Which of the two texts is a Python name - "label" or "value" - and
+        # so set in mono. In the status bar a readout shows its value with
+        # the label as a tooltip, unless the label is that name.
+        self.mono = mono
 
     @classmethod
     def _check_tone(cls, tone: str) -> None:
@@ -163,8 +205,9 @@ class Readout(Element):
         self._set(value=str(value), tone=self.tone if tone is None else tone)
 
     def props(self) -> dict:
-        """The text and its tone."""
-        return {"value": self.value, "tone": self.tone}
+        """The text and its tone, and how to draw them when that was said."""
+        extra = {key: value for key, value in (("icon", self.icon), ("mono", self.mono)) if value is not None}
+        return {"value": self.value, "tone": self.tone, **extra}
 
 
 class Toggle(Element):
@@ -178,11 +221,20 @@ class Toggle(Element):
     TYPE = "toggle"
 
     def __init__(
-        self, id: str, label: str, *, value: bool = True, on_change: Callable[[bool], None] | None = None
+        self,
+        id: str,
+        label: str,
+        *,
+        value: bool = True,
+        on_change: Callable[[bool], None] | None = None,
+        icon: str | None = None,
     ) -> None:
         super().__init__(id, label)
         self.value = value
         self._on_change = on_change
+        # A name from the renderer's own icon set, drawn where the slot
+        # wants an icon; one it doesn't know falls back to the label.
+        self.icon = icon
 
     def set(self, value: bool) -> None:  # noqa: FBT001 - the bool is the value, not a flag
         """Set the value from Python, without calling `on_change`.
@@ -200,8 +252,8 @@ class Toggle(Element):
             self._on_change(self.value)
 
     def props(self) -> dict:
-        """The current state of the toggle."""
-        return {"value": self.value}
+        """The current state of the toggle, and its icon when it has one."""
+        return {"value": self.value, **({"icon": self.icon} if self.icon else {})}
 
 
 class Slider(Element):
@@ -373,6 +425,7 @@ class Panel:
     def __init__(self) -> None:
         self._elements: list[Element] = []
         self._by_id: dict[str, Element] = {}
+        self._groups: dict[str, Group] = {MAIN_GROUP: Group(MAIN_GROUP)}
         self._version = 0
         self._lock = threading.RLock()
 
@@ -382,15 +435,37 @@ class Panel:
         with self._lock:
             return self._version
 
+    def add_group(self, name: str, slot: str = "card", title: str | None = None) -> Group:
+        """Say where `name`'s elements are drawn. Groups are drawn in the order they were added."""
+        group = Group(name, slot, title)
+        with self._lock:
+            if name in self._groups:
+                message = f"duplicate group {name!r}"
+                raise ValueError(message)
+            self._groups[name] = group
+            self._bump()
+        return group
+
+    def set_detail(self, name: str, detail: str | None) -> None:
+        """Set the chip beside a group's title, or take it away with `None`."""
+        with self._lock:
+            group = self._groups[name]
+            if group.detail == detail:
+                return
+            group.detail = detail
+            self._bump()
+
     def add(self, element: E, group: str = MAIN_GROUP) -> E:
         """Add `element` to `group` and return it.
 
         Returned so the caller can keep the typed handle it needs to update
-        later. A group other than the main one is drawn as its own box,
-        titled with the group's name.
+        later. A group nobody declared with `add_group` is drawn in the card,
+        untitled.
         """
         element.group = group
         with self._lock:
+            if group not in self._groups:
+                self._groups[group] = Group(group)
             if element.id in self._by_id:
                 message = f"duplicate element id {element.id!r}"
                 raise ValueError(message)
@@ -430,9 +505,13 @@ class Panel:
             return element_id in self._by_id
 
     def state(self) -> dict:
-        """The whole panel as the renderer polls it: its version and every element."""
+        """The whole panel as the renderer polls it: its version, its groups and every element."""
         with self._lock:
-            return {"version": self._version, "elements": [e.as_dict() for e in self._elements]}
+            return {
+                "version": self._version,
+                "groups": [g.as_dict() for g in self._groups.values()],
+                "elements": [e.as_dict() for e in self._elements],
+            }
 
     def handle(self, element_id: str, value: Any) -> None:
         """Apply an interaction to the element with `element_id`.

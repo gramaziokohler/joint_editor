@@ -63,9 +63,14 @@ REF_SIDES = "ref_sides"
 FEATURES = "features"
 RENDER = "render"
 ANALYSIS = "analysis"
-# The box the ways of looking go in - ref sides, features, render mode,
-# analysis - apart from the readouts and controls for the joint itself.
+# The groups, and where each is drawn. The ways of looking - labels, ref
+# sides, features, render mode, analysis - are the toolbar; what holds for
+# the session is the status bar; the joint's own parameters and whatever the
+# cursor is on are the card.
+STATUS = "status"
 DISPLAY = "display"
+PARAMS = "params"
+CURSOR = "cursor"
 LABELS = "labels"
 ANALYSIS_OFF = "off"
 # One element per joint parameter, under this prefix and the parameter's name.
@@ -143,24 +148,29 @@ class EditorPanel(Panel):
         on_save_params: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
-        # Which `compas_timber` the Runs import (ADR-0016). First, because it
-        # holds for the whole session rather than for one Run - and so that
-        # the Knob still lands directly under the readout saying whether it
-        # worked.
-        self._environment = self.add(Readout(ENVIRONMENT, "compas_timber", value="checking", tone="muted"))
+        self.add_group(STATUS, "status")
+        self.add_group(DISPLAY, "toolbar")
+        self.add_group(PARAMS, "card", "Parameters")
+        self.add_group(CURSOR, "card", "At cursor")
+        # Which `compas_timber` the Runs import (ADR-0016). In the status
+        # bar, because it holds for the whole session rather than for one Run.
+        self._environment = self.add(
+            Readout(ENVIRONMENT, "compas_timber", value="checking", tone="muted", icon="package", mono="label"), STATUS
+        )
         # What the beams are: the module's own Fixture, or a Stock Fixture
         # standing in for one (ADR-0015). Said, because the two look alike
         # in the viewport and only one of them is a file you can edit.
-        self._fixture = self.add(Readout(FIXTURE, "Fixture", value="waiting for a Run", tone="muted"))
+        self._fixture = self.add(
+            Readout(FIXTURE, "Fixture", value="waiting for a Run", tone="muted", icon="file", mono="value"), STATUS
+        )
         # The indexed ref-side frames: what you need while picking a side,
-        # and in the way of the joint the rest of the time. Above the
-        # Geometry readout, so the Knob still lands right under that.
-        self.add(Toggle(LABELS, "Beam roles", value=True, on_change=on_labels), DISPLAY)
-        self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides), DISPLAY)
+        # and in the way of the joint the rest of the time.
+        self.add(Toggle(LABELS, "Beam roles", value=True, on_change=on_labels, icon="beam-roles"), DISPLAY)
+        self.add(Toggle(REF_SIDES, "Reference sides", value=True, on_change=on_ref_sides, icon="ref-sides"), DISPLAY)
         # How the beams are drawn - ways of looking, so like the ref sides
         # they change the picture and never the Run. Off, Features shows each
         # beam's blank: what the joint started from, extensions included.
-        self.add(Toggle(FEATURES, "Features", value=True, on_change=on_features), DISPLAY)
+        self.add(Toggle(FEATURES, "Features", value=True, on_change=on_features, icon="features"), DISPLAY)
         self.add(Choice(RENDER, "Render", RENDER_MODES, on_change=on_render_mode), DISPLAY)
         # compas_timber's geometry utilities, drawn for every pair of beams:
         # what a joint asks of its beams to pick a side or a direction,
@@ -176,9 +186,7 @@ class EditorPanel(Panel):
         )
         # Whether what you are looking at is Live or Stale - a per-beam
         # property the viewport shows by ghosting but never states.
-        self._geometry = self.add(
-            Readout(GEOMETRY, "Geometry", value="waiting for a Run", tone="muted")
-        )
+        self._geometry = self.add(Readout(GEOMETRY, "Geometry", value="waiting for a Run", tone="muted"), STATUS)
         # The Knob, when the cursor is on a variable that has one. Unlike
         # every other element here it comes and goes, so what it is *now* has
         # to be remembered to know whether the next one replaces it.
@@ -213,7 +221,7 @@ class EditorPanel(Panel):
                 del self._params[name]
 
             if unsaved and SAVE_PARAMS not in self:
-                self.add(Button(SAVE_PARAMS, "Save parameters to Fixture", on_press=self._on_save_params))
+                self.add(Button(SAVE_PARAMS, "Save parameters to Fixture", on_press=self._on_save_params), PARAMS)
             elif not unsaved and SAVE_PARAMS in self:
                 self.remove(SAVE_PARAMS)
 
@@ -247,7 +255,7 @@ class EditorPanel(Panel):
         if name in self._params:
             self.remove(PARAM + name)
         self._params[name] = (control, element)
-        self.add(element)
+        self.add(element, PARAMS)
 
     def _param_handler(self, name: str, *, integral: bool = False) -> Callable[[Any], None]:
         """What a drag of `name`'s control calls: the bridge's handler, with an int kept an int."""
@@ -297,19 +305,20 @@ class EditorPanel(Panel):
                 if self._knob is not None:
                     self.remove(KNOB)
                     self._knob = None
+                    self._show_cursor_line()
                 return
 
             if self._knob is not None and self._knob.shape == knob.shape:
                 knob.control.update(self[KNOB], knob.value)
                 self._knob = knob
+                self._show_cursor_line()
                 return
 
             if self._knob is not None:
                 self.remove(KNOB)
             self._knob = knob
-            # Appended, so the Knob sits under the geometry readout: the thing
-            # you are doing, below the thing that says whether it worked.
-            self.add(knob.element(KNOB, on_change))
+            self.add(knob.element(KNOB, on_change), CURSOR)
+            self._show_cursor_line()
 
     def show_probe(self, probe: Probe | None, observations: Sequence[ProbeObservation] | None = None) -> None:
         """Report what the cursor's variable held, or take the last report away.
@@ -334,6 +343,7 @@ class EditorPanel(Panel):
                 if self._probe is not None:
                     self.remove(PROBE)
                     self._probe = None
+                    self._show_cursor_line()
                 return
 
             value, tone = ("waiting for a Run", "muted") if observations is None else _observed(observations)
@@ -342,9 +352,16 @@ class EditorPanel(Panel):
                 assert isinstance(readout, Readout)  # noqa: S101 - PROBE is only ever a Readout
                 readout.set(value, tone)
                 self._probe = probe
+                self._show_cursor_line()
                 return
 
             if self._probe is not None:
                 self.remove(PROBE)
             self._probe = probe
-            self.add(Readout(PROBE, probe.name, value=value, tone=tone))
+            self.add(Readout(PROBE, probe.name, value=value, tone=tone, mono="label"), CURSOR)
+            self._show_cursor_line()
+
+    def _show_cursor_line(self) -> None:
+        """Head the cursor's section with the line the Knob or Probe is on. Callers hold the lock."""
+        held = self._knob or self._probe
+        self.set_detail(CURSOR, None if held is None else f"line {held.line}")

@@ -13,9 +13,11 @@
  * whatever materials the last Run brought while it is there.
  */
 import type { PluginViewer } from "@compas-dev/compas-threejs-ts";
-import { Button, definePlugin } from "@compas-dev/compas-threejs-ts";
+import { definePlugin } from "@compas-dev/compas-threejs-ts";
 import * as THREE from "three";
-import { defineComponent, h, ref } from "vue";
+import { h, ref } from "vue";
+
+import { inToolbar } from "./toolbar";
 
 type Axis = "off" | "x" | "y" | "z";
 const AXES: Axis[] = ["off", "x", "y", "z"];
@@ -82,37 +84,48 @@ function installSection(viewer: PluginViewer): () => void {
   };
 }
 
-const SectionBar = defineComponent(() => () => {
-  const button = (label: string, active: boolean, title: string, onClick: () => void) =>
-    h(Button, { variant: active ? "default" : "secondary", size: "sm", title, onClick }, () => label);
-  return h("div", { style: "display: flex; gap: 4px; align-items: center; pointer-events: auto" }, [
-    h("span", { style: "font-size: 12px; opacity: 0.7; margin-right: 2px" }, "Section"),
-    ...AXES.map((name) =>
-      button(name, axis.value === name, name === "off" ? "No section" : `Cut across ${name.toUpperCase()}`, () => {
-        axis.value = name;
-        place();
-      }),
+// Drawn with the overlay's own classes, so the axis is the same segmented control as Render's.
+const SectionBar = inToolbar(() => {
+  const segment = (label: string, pressed: boolean, title: string, onClick: () => void) =>
+    h("button", { type: "button", class: "je-segment", "aria-pressed": String(pressed), title, onClick }, label);
+  const on = axis.value !== "off";
+  return h("div", { class: "je-element je-choice je-section" }, [
+    h("span", { class: "je-label" }, "Section"),
+    h(
+      "div",
+      { class: "je-segments", role: "group", "aria-label": "Section axis" },
+      AXES.map((name) =>
+        segment(name, axis.value === name, name === "off" ? "No section" : `Cut across ${name.toUpperCase()}`, () => {
+          axis.value = name;
+          place();
+        }),
+      ),
     ),
-    axis.value === "off"
-      ? null
-      : h("input", {
+    on
+      ? h("input", {
           type: "range",
+          class: "je-range",
           min: 0,
           max: 1,
           step: 0.005,
           value: fraction.value,
+          style: { "--je-fill": `${fraction.value * 100}%` },
           title: "Where the cut is, across the model",
+          "aria-label": "Section position",
           onInput: (event: Event) => {
             fraction.value = Number((event.target as HTMLInputElement).value);
             place();
           },
-        }),
-    axis.value === "off"
-      ? null
-      : button("flip", flipped.value, "Keep the other side of the cut", () => {
-          flipped.value = !flipped.value;
-          place();
-        }),
+        })
+      : null,
+    on
+      ? h("div", { class: "je-segments" }, [
+          segment("flip", flipped.value, "Keep the other side of the cut", () => {
+            flipped.value = !flipped.value;
+            place();
+          }),
+        ])
+      : null,
   ]);
 });
 

@@ -15,6 +15,7 @@ from fastapi import HTTPException
 
 from joint_editor import frontend
 from joint_editor import panel as panel_module
+from joint_editor.panel import SLOTS
 from joint_editor.panel import Button
 from joint_editor.panel import Choice
 from joint_editor.panel import Element
@@ -436,3 +437,42 @@ def test_an_element_added_to_a_group_says_so_and_one_in_the_main_group_does_not(
     panel.add(Readout("b", "B"), "display")
 
     assert [e.get("group") for e in panel.state()["elements"]] == [None, "display"]
+
+
+def test_groups_say_where_they_are_drawn_in_the_order_they_were_added():
+    panel = Panel()
+    panel.add_group("bar", "toolbar")
+    panel.add_group("params", "card", "Parameters")
+    panel.add(Readout("r", "R"), "params")
+    panel.add(Readout("s", "S"), "loose")
+
+    assert panel.state()["groups"] == [
+        {"name": "main", "slot": "card"},
+        {"name": "bar", "slot": "toolbar"},
+        {"name": "params", "slot": "card", "title": "Parameters"},
+        {"name": "loose", "slot": "card"},
+    ]
+    with pytest.raises(ValueError, match="unknown slot"):
+        panel.add_group("nowhere", "sidebar")
+
+
+def test_a_group_detail_bumps_the_version_only_when_it_changes():
+    panel = Panel()
+    panel.add_group("cursor", "card", "At cursor")
+    before = panel.version
+
+    panel.set_detail("cursor", "line 119")
+    after = panel.version
+    panel.set_detail("cursor", "line 119")
+
+    assert after == before + 1
+    assert panel.version == after
+    assert panel.state()["groups"][-1]["detail"] == "line 119"
+
+
+def test_every_slot_python_uses_has_a_container_in_the_overlay():
+    # A group placed in a slot the page has no container for would be drawn nowhere.
+    source = (frontend.overlay_dir() / "overlay.js").read_text()
+
+    for slot in SLOTS:
+        assert f'"je-{slot}"' in source, slot

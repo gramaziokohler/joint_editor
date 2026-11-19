@@ -53,10 +53,29 @@ self._ref_sides = self.add(
 
 Nothing in the browser changes. The next poll draws it.
 
-`add(element, group)` puts it in a box of its own: every group other than
-the main one is drawn as a separate box beside it, titled with the group's
-name. The ways of looking (ref sides, features, render, analysis) are
-`ui.DISPLAY`, kept apart from what is said about the joint itself.
+`add(element, group)` puts it in a group, and `add_group(name, slot, title)`
+says where that group is drawn. There are three slots (`panel.SLOTS`), one
+container each in the overlay:
+
+| slot | where | holds (`ui.py`) |
+|---|---|---|
+| `toolbar` | one bar, top centre | `DISPLAY`: the ways of looking, then the viewer plugins' Section and reset controls |
+| `status` | full-width bar along the bottom | `STATUS`: compas_timber, the Fixture, Geometry, and "bridge offline" |
+| `card` | bottom left, above the status bar | `PARAMS` ("Parameters"), then `CURSOR` ("At cursor") |
+
+In the card a group is a section headed by its title, with an optional
+detail chip (`set_detail`, e.g. "line 119"); a section with nothing in it is
+hidden, and so is a card with no visible section. A group nobody declared goes
+in the card, untitled. A renderer is told its slot where that changes the
+drawing: a `Toggle` with an `icon` is an icon button in the toolbar and a
+checkbox elsewhere, and a `Readout` in the status bar is its value with the
+label as a tooltip, unless `mono="label"` says the label is the name.
+
+The viewer plugins (`extension/webview/section.ts`, `arrange.ts`) draw into
+the toolbar through a Vue `Teleport` to `.je-toolbar-plugins`, with the
+overlay's classes, so one stylesheet styles both. Colours are `--je-*` tokens
+in `overlay.css`, read from VS Code's theme variables with Dark Modern
+fallbacks for the browser path.
 
 Two rules about the handler:
 

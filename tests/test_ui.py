@@ -19,6 +19,8 @@ from joint_editor.result import JointParam
 from joint_editor.result import ProbeObservation
 from joint_editor.result import RunResult
 from joint_editor.ui import ANALYSIS
+from joint_editor.ui import CURSOR
+from joint_editor.ui import DISPLAY
 from joint_editor.ui import ENVIRONMENT
 from joint_editor.ui import FEATURES
 from joint_editor.ui import FIXTURE
@@ -26,10 +28,12 @@ from joint_editor.ui import GEOMETRY
 from joint_editor.ui import KNOB
 from joint_editor.ui import LABELS
 from joint_editor.ui import PARAM
+from joint_editor.ui import PARAMS
 from joint_editor.ui import PROBE
 from joint_editor.ui import REF_SIDES
 from joint_editor.ui import RENDER
 from joint_editor.ui import SAVE_PARAMS
+from joint_editor.ui import STATUS
 from joint_editor.ui import EditorPanel
 
 # The elements every panel has, in order, before anything the cursor adds.
@@ -40,6 +44,11 @@ def _beam(live: bool) -> BeamResult:
     # ghosts whatever it last drew for it.
     mesh = Mesh.from_vertices_and_faces([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]]) if live else None
     return BeamResult(mesh=mesh, role=None, live=live)
+
+
+def _group(panel: EditorPanel, name: str) -> dict:
+    (group,) = [g for g in panel.state()["groups"] if g["name"] == name]
+    return group
 
 
 def _readout(panel: EditorPanel) -> dict:
@@ -62,6 +71,7 @@ def test_a_fully_live_run_reads_as_live():
         "type": "readout",
         "id": GEOMETRY,
         "label": "Geometry",
+        "group": "status",
         "value": "2 beams live",
         "tone": "ok",
     }
@@ -147,6 +157,7 @@ def test_a_variable_with_a_control_puts_one_in_the_panel():
         # The variable's own name: the developer is looking at the line it
         # came from.
         "label": "depth",
+        "group": "cursor",
         "min": 0.0,
         "max": 24.0,
         "step": 0.1,
@@ -170,12 +181,25 @@ def test_an_increment_is_labelled_with_its_operator():
     assert _element(panel, KNOB)["label"] == "self.setback +="
 
 
-def test_the_knob_sits_under_the_readout_that_says_whether_it_worked():
+def test_the_knob_is_in_the_cursor_section_headed_with_its_line():
     panel = EditorPanel()
 
     _knob(panel, "depth = 12.0\n")
 
     assert [e["id"] for e in panel.state()["elements"]] == [*STANDING, KNOB]
+    assert _element(panel, KNOB)["group"] == CURSOR
+    assert _group(panel, CURSOR)["detail"] == "line 1"
+
+
+def test_a_probe_heads_the_cursor_section_with_its_line_and_leaving_takes_it_away():
+    panel = EditorPanel()
+
+    panel.show_probe(Probe(name="face", line=7))
+    assert _element(panel, PROBE)["group"] == CURSOR
+    assert _group(panel, CURSOR)["detail"] == "line 7"
+
+    panel.show_probe(None)
+    assert "detail" not in _group(panel, CURSOR)
 
 
 def test_a_cursor_on_nothing_bindable_leaves_the_panel_alone():
@@ -381,8 +405,11 @@ def test_the_panel_says_which_compas_timber_drew_it():
         "type": "readout",
         "id": ENVIRONMENT,
         "label": "compas_timber",
+        "group": "status",
         "value": "2.2.0 · editable",
         "tone": "muted",
+        "icon": "package",
+        "mono": "label",
     }
 
 
@@ -455,8 +482,21 @@ def test_a_parameter_dragged_to_the_end_of_its_range_gets_a_wider_one_in_the_sam
     assert [e["id"] for e in panel.state()["elements"]][-2:] == [PARAM + "setback", PARAM + "depth"]
 
 
-def test_the_ways_of_looking_are_a_display_group_apart_from_the_joints_own_readouts():
-    groups = {e["id"]: e.get("group") for e in EditorPanel().state()["elements"]}
+def test_each_element_lands_in_its_group_and_each_group_in_its_slot():
+    panel = EditorPanel()
+    panel.show_params([JointParam("setback", 1.0)], unsaved=1)
+    _knob(panel, "depth = 12.0\n")
+    groups = {e["id"]: e.get("group") for e in panel.state()["elements"]}
 
-    assert {i for i, g in groups.items() if g == "display"} == {LABELS, REF_SIDES, FEATURES, RENDER, ANALYSIS}
-    assert groups[GEOMETRY] is None  # the main box, which carries no group at all
+    def members(group: str) -> set[str]:
+        return {i for i, g in groups.items() if g == group}
+
+    assert members(STATUS) == {ENVIRONMENT, FIXTURE, GEOMETRY}
+    assert members(DISPLAY) == {LABELS, REF_SIDES, FEATURES, RENDER, ANALYSIS}
+    assert members(PARAMS) == {PARAM + "setback", SAVE_PARAMS}
+    assert members(CURSOR) == {KNOB}
+    slots = {g["name"]: (g["slot"], g.get("title")) for g in panel.state()["groups"]}
+    assert slots[STATUS] == ("status", None)
+    assert slots[DISPLAY] == ("toolbar", None)
+    assert slots[PARAMS] == ("card", "Parameters")
+    assert slots[CURSOR] == ("card", "At cursor")
