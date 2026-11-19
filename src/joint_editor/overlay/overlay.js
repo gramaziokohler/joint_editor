@@ -209,6 +209,39 @@ function unknownRenderer(root, spec) {
   };
 }
 
+const CHEVRON = (path) => `${SVG}<path d="${path}"/></svg>`;
+
+/**
+ * A row inside `bar` that keeps to one line and scrolls sideways, with an
+ * arrow at each end shown only while there is more of the row on that side.
+ * Returns the row, which is what gets filled.
+ */
+function scrollingRow(bar) {
+  const arrow = (label, path, direction) => {
+    const button = element("button", "je-scroll-arrow", bar);
+    button.type = "button";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = CHEVRON(path);
+    button.addEventListener("click", () => row.scrollBy({ left: direction * row.clientWidth * 0.6, behavior: "smooth" }));
+    return button;
+  };
+  const back = arrow("Scroll left", "M10 3L5 8l5 5", -1);
+  const row = element("div", "je-toolbar-scroll", bar);
+  const ahead = arrow("Scroll right", "M6 3l5 5-5 5", 1);
+
+  const update = () => {
+    back.hidden = row.scrollLeft <= 0;
+    ahead.hidden = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+  };
+  row.addEventListener("scroll", update, { passive: true });
+  new ResizeObserver(update).observe(row);
+  // Python's elements and the section plugin's controls come and go.
+  new MutationObserver(update).observe(row, { childList: true, subtree: true, attributes: true });
+  update();
+  return row;
+}
+
 function throttle(fn, ms) {
   let last = 0;
   let pending = null;
@@ -234,17 +267,18 @@ function start() {
   }
   document.documentElement.classList.add("je-chrome-hidden");
 
-  // One container per slot (`panel.SLOTS`). The toolbar ends in a mount point
-  // for the viewer's own plugins (section, arrange), so one bar holds every
-  // way of looking.
+  // One container per slot (`panel.SLOTS`). The toolbar's row ends in a mount
+  // point for the viewer's section plugin, so one bar holds every way of
+  // looking; the row scrolls sideways when the tab is narrower than it.
   const overlay = element("div", "je-overlay", document.body);
+  const toolbar = element("div", "je-toolbar", overlay);
+  toolbar.setAttribute("role", "toolbar");
+  toolbar.setAttribute("aria-label", "Ways of looking");
   const slots = {
-    toolbar: element("div", "je-toolbar", overlay),
+    toolbar: scrollingRow(toolbar),
     card: element("div", "je-card", overlay),
     status: element("div", "je-status", overlay),
   };
-  slots.toolbar.setAttribute("role", "toolbar");
-  slots.toolbar.setAttribute("aria-label", "Ways of looking");
   slots.status.setAttribute("role", "status");
   const plugins = element("div", "je-toolbar-plugins", slots.toolbar);
   const offline = element("span", "je-offline", slots.status);

@@ -111,17 +111,60 @@
 
 /* ---- toolbar ------------------------------------------------------------------------------ */
 
+/* One row, as wide as its content up to the tab's width (centred with
+ * `left: 50%`, it would otherwise shrink to fit half the tab). When the tab
+ * is narrower than that, the row scrolls sideways under two arrows. */
 .je-toolbar {
   top: 12px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100vw - 24px);
   height: 40px;
   padding: 0 8px;
   display: flex;
   align-items: center;
+  gap: 4px;
+}
+
+.je-toolbar-scroll {
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
   gap: 10px;
   white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.je-toolbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Shown only while there is more of the row on that side (`overlay.js`). */
+.je-scroll-arrow {
+  flex: none;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  color: var(--je-text);
+  background: transparent;
+  cursor: pointer;
+}
+
+.je-scroll-arrow:hover {
+  background: var(--je-control);
+}
+
+.je-scroll-arrow svg {
+  width: 14px;
+  height: 14px;
 }
 
 .je-toolbar:not(:has(.je-element, .je-toolbar-plugins > *)) {
