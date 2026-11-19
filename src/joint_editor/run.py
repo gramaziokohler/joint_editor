@@ -70,6 +70,8 @@ from joint_editor.result import RunResult
 from joint_editor.result import SyntaxFailure
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from compas_timber.elements import Beam
 
     from joint_editor.fixture import Fixture
@@ -296,7 +298,7 @@ def run(
     # dragged back out of it.
     params = _settable_params(joint_class, fixture)
     try:
-        result = _run_joint(joint_class, fixture, collector)
+        result = _run_joint(joint_class, fixture, collector, filename)
     except Exception as exc:  # noqa: BLE001 - the developer's own code raised; a diagnostic, not a bridge error
         result = _stale_result(fixture, _failure_from(exc, filename))
     return replace(result, params=params)
@@ -319,14 +321,33 @@ def _failure_from(exc: Exception, filename: str) -> LoadFailure:
     inside `compas_timber` still points at the line of the developer's that
     led there.
     """
+    line = _line_in(exc, filename)
+    return LoadFailure(message=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(), line=line)
+
+
+def _line_in(exc: BaseException, filename: str) -> int | None:
+    """The innermost line of the module `exc`'s traceback passes through, if it does."""
     line = None
     for frame in traceback.extract_tb(exc.__traceback__):
         if frame.filename == filename:
             line = frame.lineno
-    return LoadFailure(message=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc(), line=line)
+    return line
 
 
-def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) -> RunResult:
+def _noting_line(method: Callable[[], None], filename: str, lines: list[int | None]) -> Callable[[], None]:
+    """`method`, recording the module line of whatever escapes it before passing it on unchanged."""
+
+    def noted() -> None:
+        try:
+            method()
+        except Exception as exc:
+            lines.append(_line_in(exc, filename))
+            raise
+
+    return noted
+
+
+def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, filename: str) -> RunResult:
     """The part of a Run after the class has loaded: build the model, join, and read the beams back."""
     model = TimberModel()
     beams = [spec.to_beam() for spec in fixture.beams]
@@ -336,6 +357,13 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
     role_kwargs = {role: beams[index] for role, index in fixture.role_bindings.items()}
     joint = joint_class(**role_kwargs, **fixture.params)
     model.add_joint(joint)
+
+    # `process_joinery()` swallows what escapes the joint, and a ValueError it
+    # replaces with a BeamJoiningError that was never raised - no traceback
+    # left to point at the module. So the line is noted on the way out.
+    escaped: list[int | None] = []
+    joint.add_extensions = _noting_line(joint.add_extensions, filename, escaped)
+    joint.add_features = _noting_line(joint.add_features, filename, escaped)
 
     # `add_features()` - and any `debug.show()` calls inside it - runs
     # synchronously inside `process_joinery()` (compas_timber's own
@@ -347,7 +375,7 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector) 
 
     errors_by_beam_id: dict[int, list[BeamJoiningFailure]] = {}
     for bje in joining_errors:
-        failure = BeamJoiningFailure(message=bje.debug_info or str(bje))
+        failure = BeamJoiningFailure(message=bje.debug_info or str(bje), line=escaped[-1] if escaped else None)
         for beam in bje.beams:
             errors_by_beam_id.setdefault(id(beam), []).append(failure)
 

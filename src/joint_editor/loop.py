@@ -22,6 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from joint_editor.result import BeamJoiningFailure
+
 if TYPE_CHECKING:
     from joint_editor.result import RunResult
 
@@ -54,11 +56,22 @@ def diagnostics_from_result(result: RunResult) -> tuple[Diagnostic, ...]:
         line = getattr(failure, "line", None)
         return (Diagnostic(message=failure.message, severity="error", line=line),)
 
-    diagnostics = []
+    # A joint that failed is an error, reported once - on the line it came out
+    # of - rather than once per beam it shares with the others.
+    joining: dict[tuple[str, int | None], list[str]] = {}
+    warnings = []
     for beam in result.beams:
+        label = beam.role or "beam"
         for error in beam.errors:
-            label = beam.role or "beam"
-            diagnostics.append(Diagnostic(message=f"{label}: {error.message}", severity="warning"))
+            if isinstance(error, BeamJoiningFailure):
+                joining.setdefault((error.message, error.line), []).append(label)
+            else:
+                warnings.append(Diagnostic(message=f"{label}: {error.message}", severity="warning"))
+    diagnostics = [
+        Diagnostic(message=f"{', '.join(labels)}: {message}", severity="error", line=line)
+        for (message, line), labels in joining.items()
+    ]
+    diagnostics.extend(warnings)
 
     # A `debug.show()` the viewport can't draw is a warning, not a Run
     # failure: the joint itself ran fine. Reported so the call is visibly

@@ -50,10 +50,10 @@ def test_worker_death_becomes_one_error_diagnostic_with_no_line():
     assert diagnostics == (Diagnostic(message="Worker process died unexpectedly", severity="error", line=None),)
 
 
-def test_per_beam_errors_become_warnings_labelled_by_role():
+def test_a_joining_failure_is_an_error_on_its_line_and_a_feature_failure_a_warning():
     result = _live_result(
         beams=(
-            BeamResult(mesh=None, role="main_beam", live=True, errors=(BeamJoiningFailure(message="refused"),)),
+            BeamResult(mesh=None, role="main_beam", live=True, errors=(BeamJoiningFailure(message="refused", line=7),)),
             BeamResult(mesh=None, role="cross_beam", live=True, errors=(FeatureFailure(message="boolean failed"),)),
         )
     )
@@ -61,9 +61,21 @@ def test_per_beam_errors_become_warnings_labelled_by_role():
     diagnostics = diagnostics_from_result(result)
 
     assert diagnostics == (
-        Diagnostic(message="main_beam: refused", severity="warning"),
+        Diagnostic(message="main_beam: refused", severity="error", line=7),
         Diagnostic(message="cross_beam: boolean failed", severity="warning"),
     )
+
+
+def test_one_joining_failure_shared_by_several_beams_is_reported_once():
+    failure = BeamJoiningFailure(message="refused", line=7)
+    result = _live_result(
+        beams=(
+            BeamResult(mesh=None, role="post", live=True, errors=(failure,)),
+            BeamResult(mesh=None, role="rafter", live=True, errors=(failure,)),
+        )
+    )
+
+    assert diagnostics_from_result(result) == (Diagnostic(message="post, rafter: refused", severity="error", line=7),)
 
 
 def test_beam_error_falls_back_to_generic_label_when_role_is_unbound():

@@ -194,6 +194,32 @@ def test_a_beam_joining_error_leaves_un_featured_beams_live_with_the_error_attac
         assert any(isinstance(error, BeamJoiningFailure) for error in beam.errors)
 
 
+RAISES_IN_ADD_FEATURES_SOURCE = """
+from compas_timber.connections import TButtJoint
+from compas_timber.errors import BeamJoiningError
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        raise {error}
+"""
+
+
+# A ValueError is the case that matters: `process_joinery()` replaces it with
+# a BeamJoiningError of its own that never passed through the module.
+@pytest.mark.parametrize(
+    "error", ["BeamJoiningError(self.elements, self, debug_info='no')", "ValueError('does not intersect')"]
+)
+def test_a_joint_that_fails_in_add_features_points_at_the_line_it_failed_on(error):
+    source = RAISES_IN_ADD_FEATURES_SOURCE.format(error=error)
+    result = run(source, t_fixture(), filename="my_joint.py")
+
+    assert result.load_failure is None
+    failures = [error for beam in result.beams for error in beam.errors if isinstance(error, BeamJoiningFailure)]
+    assert failures
+    assert all(failure.line == 8 for failure in failures)
+
+
 def test_a_failed_feature_keeps_the_beams_geometry_and_flags_it_live():
     plain = run(T_BUTT_JOINT_SOURCE, t_fixture())
     result = run(FEATURE_FAILURE_SOURCE, t_fixture())

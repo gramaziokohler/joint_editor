@@ -60,9 +60,13 @@ class WorkerDeath:
 
 @dataclass(frozen=True)
 class BeamJoiningFailure:
-    """A joint raised `BeamJoiningError`: its beams are un-featured but Live."""
+    """A joint raised `BeamJoiningError`: its beams are un-featured but Live.
+
+    `line` is where the error came out of the module, as for `LoadFailure`.
+    """
 
     message: str
+    line: int | None = None
 
 
 @dataclass(frozen=True)
