@@ -59,7 +59,7 @@ container each in the overlay:
 
 | slot | where | holds (`ui.py`) |
 |---|---|---|
-| `toolbar` | one bar, top centre | `DISPLAY`: the ways of looking, then the viewer plugins' Section and reset controls |
+| `toolbar` | one bar, top centre | `DISPLAY`: the ways of looking, then the section plugin's controls |
 | `status` | full-width bar along the bottom | `STATUS`: compas_timber, the Fixture, Geometry, and "bridge offline" |
 | `card` | bottom left, above the status bar | `PARAMS` ("Parameters"), then `CURSOR` ("At cursor") |
 
@@ -71,9 +71,10 @@ drawing: a `Toggle` with an `icon` is an icon button in the toolbar and a
 checkbox elsewhere, and a `Readout` in the status bar is its value with the
 label as a tooltip, unless `mono="label"` says the label is the name.
 
-The viewer plugins (`extension/webview/section.ts`, `arrange.ts`) draw into
-the toolbar through a Vue `Teleport` to `.je-toolbar-plugins`, with the
-overlay's classes, so one stylesheet styles both. Colours are `--je-*` tokens
+The section plugin (`extension/webview/section.ts`) draws into the toolbar
+through a Vue `Teleport` to `.je-toolbar-plugins`, with the overlay's classes,
+so one stylesheet styles both. The arrange plugin's "reset moved beams" button
+is teleported to `<body>` and sits bottom centre, above the status bar. Colours are `--je-*` tokens
 in `overlay.css`, read from VS Code's theme variables with Dark Modern
 fallbacks for the browser path.
 

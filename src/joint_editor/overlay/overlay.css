@@ -141,7 +141,7 @@
 
 /* Thin dividers between the groups: the icon toggles, then each control. */
 .je-toolbar .je-choice::before,
-.je-toolbar-plugins > :not(.je-reset-placements)::before {
+.je-toolbar-plugins > *::before {
   content: "";
   width: 1px;
   height: 20px;
@@ -153,9 +153,20 @@
   margin-left: -6px; /* the icon toggles sit 4px apart, not the bar's 10 */
 }
 
-/* Last in the bar, whichever plugin mounted first. */
-.je-reset-placements {
-  order: 1;
+/* The arrange plugin's button, bottom centre over the canvas and clear of the
+ * status bar. Teleported to <body> rather than into the toolbar, so it is
+ * placed here with or without the overlay (`?je_stock_ui=1`). Two classes,
+ * to win over `.je-button` further down. */
+.je-button.je-reset-placements {
+  position: fixed;
+  left: 50%;
+  bottom: 38px;
+  transform: translateX(-50%);
+  z-index: 1102;
+  font-family: var(--je-font);
+  font-size: 12px;
+  background: var(--je-surface);
+  box-shadow: var(--je-shadow);
 }
 
 .je-icon-button {
