@@ -35,6 +35,21 @@ export function expandWorkspaceFolder(value: string, resource: vscode.Uri): stri
   return value.replace(/\$\{workspaceFolder\}/g, folder.uri.fsPath);
 }
 
+// The Python Environments extension owns the selection where it is installed;
+// the Python extension's `updateActiveEnvironmentPath` then changes nothing.
+interface PythonEnvironmentsApi {
+  resolveEnvironment(context: vscode.Uri): Promise<object | undefined>;
+  setEnvironment(scope: vscode.Uri, environment: object): Promise<void>;
+}
+
+async function pythonEnvironmentsApi(): Promise<PythonEnvironmentsApi | undefined> {
+  const extension = vscode.extensions.getExtension<PythonEnvironmentsApi>("ms-python.vscode-python-envs");
+  if (!extension) {
+    return undefined;
+  }
+  return extension.isActive ? extension.exports : await extension.activate();
+}
+
 async function pythonExtensionApi(): Promise<PythonExtensionApi | undefined> {
   const extension = vscode.extensions.getExtension<PythonExtensionApi>("ms-python.python");
   if (!extension) {
@@ -58,8 +73,14 @@ export async function selectedInterpreter(resource: vscode.Uri): Promise<string>
  * Pylance resolves imports against the same environment the Runs use.
  */
 export async function selectInterpreter(pythonPath: string, resource: vscode.Uri): Promise<void> {
-  const environments = (await pythonExtensionApi())?.environments;
   const folder = vscode.workspace.getWorkspaceFolder(resource);
+  const envs = await pythonEnvironmentsApi();
+  const resolved = await envs?.resolveEnvironment(vscode.Uri.file(pythonPath));
+  if (envs && resolved) {
+    await envs.setEnvironment(folder?.uri ?? resource, resolved);
+    return;
+  }
+  const environments = (await pythonExtensionApi())?.environments;
   if (environments) {
     await environments.updateActiveEnvironmentPath(pythonPath, folder ?? resource);
     return;

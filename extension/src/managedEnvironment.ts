@@ -11,6 +11,11 @@
  * that changes none reuses the last. Built where it will live, and only
  * marked ready once the last step has succeeded - a venv records absolute
  * paths, so building elsewhere and moving it in is not an option.
+ *
+ * The interpreter handed out is `environments/current/...`, a link to the
+ * ready one: VS Code keeps the interpreter it was given, and a hashed path
+ * stops existing at the next update, leaving the editor with none that can
+ * import `compas_timber`.
  */
 import * as cp from "child_process";
 import * as crypto from "crypto";
@@ -22,6 +27,7 @@ import { bundledWheels } from "./pythonPackage";
 import { ensureUv } from "./uv";
 
 const READY_MARKER = ".joint-editor-ready";
+const CURRENT = "current";
 
 // Another window building the same environment holds this; how long before
 // a lock left by a window that died mid-build is taken over.
@@ -84,7 +90,32 @@ export class ManagedEnvironment {
       return undefined;
     }
     const environment = path.join(this.root, bundle.id);
-    return fs.existsSync(path.join(environment, READY_MARKER)) ? pythonIn(environment) : undefined;
+    return fs.existsSync(path.join(environment, READY_MARKER)) ? this.linkCurrent(environment) : undefined;
+  }
+
+  /** Points `environments/current` at `environment`; its interpreter, through the link. */
+  private linkCurrent(environment: string): string {
+    const current = path.join(this.root, CURRENT);
+    let target: string | undefined;
+    try {
+      target = fs.realpathSync(current);
+    } catch {
+      // missing, or left dangling by an environment that was removed
+    }
+    if (target !== fs.realpathSync(environment)) {
+      try {
+        fs.rmSync(current, { force: true }); // the link only, never what it points at
+        // A junction on Windows: unlike a symlink, it needs no admin rights.
+        fs.symlinkSync(environment, current, "junction");
+        this.log.info(`${current} now points at ${environment}`);
+        // Pylance looked up the interpreter's search paths under the old target.
+        void vscode.commands.executeCommand("python.analysis.restartLanguageServer").then(undefined, () => undefined);
+      } catch (error) {
+        // Another window relinking at the same moment; it links the same bundle.
+        this.log.debug(`could not link ${current}: ${(error as Error).message}`);
+      }
+    }
+    return pythonIn(current);
   }
 
   /** The environment's interpreter, building the environment first if it has to. */
@@ -150,7 +181,7 @@ export class ManagedEnvironment {
 
     if (!(await this.acquire(lock, environment, report))) {
       // Another window finished it while this one waited.
-      return pythonIn(environment);
+      return this.linkCurrent(environment);
     }
     // A slow network can make a build outlast STALE_LOCK_MS; touching the
     // lock is what tells a waiting window this one is still at it.
@@ -205,8 +236,9 @@ export class ManagedEnvironment {
 
       fs.writeFileSync(path.join(environment, READY_MARKER), `${new Date().toISOString()}\n`);
       this.log.info(`managed environment ready at ${environment}`);
+      const linked = this.linkCurrent(environment);
       this.removeOthers(bundle.id);
-      return python;
+      return linked;
     } finally {
       clearInterval(heartbeat);
       fs.rmSync(lock, { force: true });
@@ -249,7 +281,7 @@ export class ManagedEnvironment {
 
   private removeOthers(keep: string): void {
     for (const name of fs.readdirSync(this.root)) {
-      if (name === keep || name.endsWith(".lock")) {
+      if (name === keep || name === CURRENT || name.endsWith(".lock")) {
         continue;
       }
       try {

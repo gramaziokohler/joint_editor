@@ -277,8 +277,21 @@ async function offerAsInterpreter(resource: vscode.Uri, managedPython: string): 
     "Don't Ask Again",
   );
   if (picked === "Select It") {
-    await selectInterpreter(managedPython, resource);
-    log.info(`selected the managed environment's interpreter, ${managedPython}`);
+    try {
+      await selectInterpreter(managedPython, resource);
+    } catch (error) {
+      log.warn(`selecting ${managedPython} failed: ${(error as Error).message}`);
+    }
+    const now = await selectedInterpreter(resource);
+    if (now === managedPython || (await findsCompasTimber(now, log))) {
+      log.info(`selected the managed environment's interpreter, ${managedPython}`);
+    } else {
+      log.warn(`selecting ${managedPython} did not take; the selected interpreter is still ${now}`);
+      void vscode.window.showWarningMessage(
+        `Joint Editor could not select its environment. Run "Python: Select Interpreter", choose ` +
+          `"Enter interpreter path…" and paste ${managedPython}`,
+      );
+    }
   } else if (picked === "Don't Ask Again") {
     await workspaceState.update(INTERPRETER_OFFER_KEY, "never");
   }
