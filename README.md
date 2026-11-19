@@ -579,6 +579,28 @@ and ships with the module. The deliberate mark and the glance
 ([docs/probes.md](docs/probes.md),
 [ADR-0014](docs/adr/0014-the-cursor-probes-a-value-only-the-run-knows.md)).
 
+## Asking an agent
+
+While a Joint Module is running, the extension serves an MCP server on
+loopback, and registers it with VS Code, so an agent in the editor (Copilot,
+Claude Code, others) can answer in the viewport rather than only in text. For
+an agent configured by hand, **Joint Editor: Copy MCP Server URL** copies its
+address. The address is fixed, `http://127.0.0.1:7457/mcp` (setting
+`jointEditor.mcpPort`), so a project's `.mcp.json` can name it for Claude Code.
+It has four tools, all for looking:
+
+- `evaluate(expression)` — a Python expression against the open module, with
+  `self` the joint after `process_joinery()`, on a model of its own that is
+  thrown away; geometry it returns is drawn.
+- `show(geometry, label, color)` — draws COMPAS geometry given as its JSON.
+- `snapshot()` — the viewport as an image.
+- `clear()` — takes away what the agent drew.
+
+What an agent draws is blue, stays through Runs, and goes when it calls
+`clear()` or you press the Panel's **Clear agent drawings**. None of the
+tools edits anything; fixing the joint stays yours
+([ADR-0018](docs/adr/0018-agents-explain-in-the-viewport-through-an-mcp-server.md)).
+
 ## Tests
 
 ```bash

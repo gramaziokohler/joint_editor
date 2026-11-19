@@ -54,6 +54,7 @@ def find_joint_classes(
     filename: str = "<joint_module>",
     *,
     extra_globals: dict[str, Any] | None = None,
+    namespace: dict[str, Any] | None = None,
 ) -> tuple[type, ...]:
     """Execute `program` in a fresh namespace and return the `Joint` subclasses it defines.
 
@@ -73,28 +74,33 @@ def find_joint_classes(
         Names bound in the module's namespace before it executes. The one
         caller is a Run seeding its Probe observer; a Joint Module has no
         way to ask for anything here.
+    namespace
+        The dict to execute in, instead of a fresh module's, for a caller
+        that reads the module's names afterwards: an agent's `evaluate`
+        (ADR-0018).
 
     Returns
     -------
     Every `Joint` subclass defined in `program`, in definition order.
     """
-    module = types.ModuleType(filename)
-    module.__dict__["__file__"] = filename
+    scope = vars(types.ModuleType(filename)) if namespace is None else namespace
+    scope["__name__"] = filename
+    scope["__file__"] = filename
     # A module inside a package - every joint in compas_timber itself -
     # imports its siblings relatively, and a relative import resolves
     # against `__package__`. `__name__` stays the filename, which is how the
     # classes defined here are told apart from the ones imported.
-    module.__dict__["__package__"] = _package_of(filename)
+    scope["__package__"] = _package_of(filename)
     if extra_globals:
-        module.__dict__.update(extra_globals)
+        scope.update(extra_globals)
     code = compile(program, filename, "exec")
     # Executing the developer's own module is what this tool is for; the
     # source is theirs, opened in their editor, and already trusted.
-    exec(code, module.__dict__)  # noqa: S102
+    exec(code, scope)  # noqa: S102
 
     return tuple(
         obj
-        for obj in vars(module).values()
+        for obj in scope.values()
         if isinstance(obj, type) and issubclass(obj, Joint) and obj is not Joint and obj.__module__ == filename
     )
 
@@ -117,14 +123,15 @@ def select_joint_class(
     *,
     preferred_name: str | None = None,
     extra_globals: dict[str, Any] | None = None,
+    namespace: dict[str, Any] | None = None,
 ) -> type:
     """Selects the `Joint` subclass a Fixture runs.
 
     `preferred_name` is the Fixture's stored `joint_class` choice, used only
     to disambiguate when the module defines several candidates.
-    `extra_globals` is passed through to `find_joint_classes`.
+    `extra_globals` and `namespace` are passed through to `find_joint_classes`.
     """
-    candidates = find_joint_classes(program, filename, extra_globals=extra_globals)
+    candidates = find_joint_classes(program, filename, extra_globals=extra_globals, namespace=namespace)
 
     if not candidates:
         message = f"no Joint subclass is defined in {filename}"

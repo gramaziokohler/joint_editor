@@ -17,6 +17,7 @@ import { expandWorkspaceFolder, runEnvironment, selectInterpreter, selectedInter
 import { JointModules } from "./jointModules";
 import { Logger, installConsoleCapture, resolveLogFilePath, shouldCaptureConsole } from "./log";
 import { ManagedEnvironment } from "./managedEnvironment";
+import { McpServer } from "./mcp";
 import { findsCompasTimber, interpreterState } from "./pythonPackage";
 import { BufferEdit, CompasTimberOrigin, PythonBridge, RunDiagnostic } from "./pythonBridge";
 import { VIEWER_HOST, ViewerPanel, ViewerServer } from "./viewer";
@@ -28,6 +29,7 @@ let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
 let viewerServer: ViewerServer;
 let viewer: ViewerPanel;
+let mcp: McpServer;
 let originStatus: vscode.StatusBarItem;
 let jointModules: JointModules;
 let managed: ManagedEnvironment;
@@ -131,7 +133,6 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   // replaces whatever the last bridge left in the viewport.
   const port = await viewerServer.start();
   viewer.reset();
-
   // `--no-browser` for good measure: with a server already listening the
   // bridge attaches and has nothing to open, but a bridge that somehow
   // found none must not launch a browser of its own.
@@ -585,7 +586,30 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     return bridge.panel(cmd, body);
   });
-  context.subscriptions.push(log, diagnostics, originStatus, viewer, viewerServer);
+  mcp = new McpServer(
+    {
+      agent: (cmd, body) =>
+        bridge ? bridge.agent(cmd, body) : Promise.reject(new Error("Joint Editor is not running: open a Joint Module in the editor")),
+      snapshot: () => viewer.snapshot(),
+    },
+    log,
+  );
+  context.subscriptions.push(log, diagnostics, originStatus, viewer, viewerServer, mcp);
+  // So any agent in the editor finds it without setup. VS Code before 1.101 has no MCP API.
+  if (typeof vscode.lm?.registerMcpServerDefinitionProvider === "function") {
+    context.subscriptions.push(
+      vscode.lm.registerMcpServerDefinitionProvider("jointEditor.mcp", {
+        onDidChangeMcpServerDefinitions: mcp.onDidStart,
+        provideMcpServerDefinitions: () =>
+          mcp.url ? [new vscode.McpHttpServerDefinition("Joint Editor", vscode.Uri.parse(mcp.url))] : [],
+      }),
+    );
+  }
+  // Up from activation, not the first Run, so an agent that connects when its session starts
+  // (Claude Code reading .mcp.json) finds it; tools say so when there is no bridge yet (ADR-0018).
+  mcp
+    .start(vscode.workspace.getConfiguration("jointEditor").get<number>("mcpPort", 7457))
+    .catch((error: Error) => log.error(`MCP server: ${error.message}`));
 
   // Before anything else this activation does, so that the console lines it
   // provokes are captured too.
@@ -658,6 +682,14 @@ export function activate(context: vscode.ExtensionContext): void {
       if (target) {
         await newJointAt(target);
       }
+    }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("jointEditor.copyMcpUrl", async () => {
+      const url = await mcp.start();
+      await vscode.env.clipboard.writeText(url);
+      void vscode.window.showInformationMessage(`Copied ${url} - give it to your agent as an MCP server (HTTP).`);
     }),
   );
 

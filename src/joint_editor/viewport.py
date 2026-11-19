@@ -147,6 +147,16 @@ ANALYSIS_MATERIALS = (
 )
 
 
+def mark_materials(color: Color) -> tuple[Material, LineMaterial, PointMaterial]:
+    """One colour as the three per-type materials a mark layer is drawn with."""
+    return Material(color=color), LineMaterial(color=color), PointMaterial(color=color, size=POINT_SIZE)
+
+
+# Sky blue: what an agent draws (ADR-0018) is neither the Joint Module's amber
+# nor the tool's magenta, and none of the ref-side colours.
+AGENT_COLOR = Color(0.2, 0.6, 1.0)
+
+
 # Everything is drawn scaled into the viewer's world, and this is not
 # cosmetic - it is what makes the model visible at all.
 #
@@ -394,6 +404,9 @@ class Viewport:
         # Each beam's name, by role, and whether to draw them.
         self._labels_shown = True
         self._label_tags: list[TextTag] = []
+        # What agents drew (ADR-0018): its own layer, which no Run touches.
+        self._agent_geometry: list = []
+        self._agent_tags: list[TextTag] = []
 
     def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
@@ -729,6 +742,23 @@ class Viewport:
                 self._connection.add_tag(tag)
                 tags.append(tag)
         return geometry, tags
+
+    def show_agent_mark(self, mark: DebugMark, color: Color = AGENT_COLOR) -> None:
+        """Draw one of an agent's marks beside the ones it already drew (ADR-0018).
+
+        Kept until `clear_agent_marks`: unlike a Run's Debug Marks, a Run
+        never replaces these.
+        """
+        with self._push_lock:
+            geometry, tags = self._replace_marks([mark], [], [], mark_materials(color))
+            self._agent_geometry += geometry
+            self._agent_tags += tags
+
+    def clear_agent_marks(self) -> None:
+        """Take away everything agents drew."""
+        with self._push_lock:
+            self._replace_marks((), self._agent_geometry, self._agent_tags, ())
+            self._agent_geometry, self._agent_tags = [], []
 
     def hide_debug_marks(self) -> None:
         """Hides this Run's Debug Marks, leaving beam geometry and ref sides untouched."""

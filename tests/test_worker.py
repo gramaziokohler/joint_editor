@@ -186,3 +186,20 @@ def test_a_worker_does_not_outlive_a_parent_that_was_killed(state):
     if _alive(worker_pid):
         os.kill(worker_pid, signal.SIGKILL)
         pytest.fail(f"worker {worker_pid} outlived its parent")
+
+
+def test_the_worker_evaluates_an_agents_expression_across_the_process_boundary():
+    with Worker() as worker:
+        evaluation = worker.evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "self.main_beam.centerline")
+
+    assert evaluation.ok
+    assert evaluation.geometry is not None
+
+
+def test_an_evaluate_that_crashes_the_worker_is_a_failed_evaluation():
+    with Worker() as worker:
+        evaluation = worker.evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "__import__('os').abort()")
+        assert not evaluation.ok
+        assert "died" in evaluation.text
+        # And the next call gets a fresh subprocess.
+        assert worker.evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "1 + 1").text == "2"

@@ -40,11 +40,23 @@
         "command": "jointEditor.rebuildEnvironment",
         "title": "Rebuild Its Python Environment",
         "category": "Joint Editor"
+      },
+      {
+        "command": "jointEditor.copyMcpUrl",
+        "title": "Copy MCP Server URL",
+        "category": "Joint Editor"
       }
     ],
     "configuration": {
       "title": "Joint Editor",
       "properties": {
+        "jointEditor.mcpPort": {
+          "type": "number",
+          "default": 7457,
+          "minimum": 0,
+          "scope": "window",
+          "description": "Port of the MCP server agents use (ADR-0018), on 127.0.0.1 at /mcp. Fixed so a .mcp.json can name it; 0 lets the OS pick. If another window holds it, the OS picks."
+        },
         "jointEditor.debounceMs": {
           "type": "number",
           "default": 300,
@@ -118,7 +130,13 @@
           "scope": "resource"
         }
       }
-    }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "jointEditor.mcp",
+        "label": "Joint Editor"
+      }
+    ]
   },
   "scripts": {
     "compile": "node esbuild.mjs",

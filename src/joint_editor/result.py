@@ -217,3 +217,16 @@ class RunResult:
     probes: tuple[ProbeObservation, ...] = field(default_factory=tuple)
     params: tuple[JointParam, ...] = field(default_factory=tuple)
     analysis: dict[str, tuple[DebugMark, ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """What an agent's `evaluate` answers (ADR-0018, `run.evaluate`).
+
+    `text` is the value's `repr`, or what was raised when `ok` is false.
+    `geometry` is the value itself when the viewport can draw it.
+    """
+
+    text: str
+    ok: bool
+    geometry: Data | None = None

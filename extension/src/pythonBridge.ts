@@ -13,6 +13,9 @@ import * as vscode from "vscode";
 import { Logger } from "./log";
 import { PanelCommand } from "./viewer";
 
+/** The bridge commands an agent's tools become (`joint_editor.server`). */
+export type AgentCommand = "agent_evaluate" | "agent_show" | "agent_clear";
+
 export interface RunRequest {
   modulePath: string;
   moduleSource: string;
@@ -262,6 +265,15 @@ export class PythonBridge implements vscode.Disposable {
   async panel(cmd: PanelCommand, body: Record<string, unknown>): Promise<unknown> {
     // The poll goes twice a second for as long as the viewport is open - not worth a log line each.
     return (await this.send(cmd, body, cmd === "panel")).state;
+  }
+
+  /**
+   * Relays one of an agent's MCP tool calls (ADR-0018) and resolves to what
+   * the bridge answered; rejects with what it said went wrong, an expression
+   * that raised included.
+   */
+  agent(cmd: AgentCommand, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.send(cmd, body);
   }
 
   private send(cmd: string, payload: Record<string, unknown>, quiet = false): Promise<Record<string, unknown>> {

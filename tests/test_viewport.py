@@ -4,6 +4,7 @@ import math
 import socket
 
 import pytest
+from compas.colors import Color
 from compas.datastructures import Mesh
 from compas.geometry import Frame
 from compas.geometry import Line
@@ -609,3 +610,28 @@ def test_every_beam_is_named_by_its_role_and_the_names_can_be_switched_off():
 
     viewport.show_labels(False)
     assert all(tag in connection.hidden_tags for tag in names)
+
+
+def test_agent_marks_survive_runs_and_go_only_when_cleared():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    viewport.show_agent_mark(DebugMark(label="edge", geometry=Line(Point(0, 0, 0), Point(1000, 0, 0))))
+    drawn = connection.calls[0][0]
+
+    viewport.push(RunResult(beams=(BeamResult(mesh=_mesh(), role="main_beam", live=True),)))
+    viewport.push(RunResult(beams=(BeamResult(mesh=_mesh(), role="main_beam", live=True),)))
+    assert drawn not in connection.removed
+
+    viewport.clear_agent_marks()
+    assert drawn in connection.removed
+    assert connection.hidden_tags == connection.tags[:1]
+
+
+def test_an_agent_mark_is_drawn_in_the_colour_it_asked_for():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+
+    viewport.show_agent_mark(DebugMark(label="p", geometry=Point(0, 0, 0)), Color.red())
+
+    (_, material) = connection.calls[0]
+    assert material.color == Color.red()

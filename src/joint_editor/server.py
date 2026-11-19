@@ -41,8 +41,26 @@ exist: without one, the Run uses a Stock Fixture (ADR-0015,
 (`joint_editor.panel`), relayed by the extension from its webview, which has
 no HTTP server to reach them on (ADR-0017).
 
-    -> {"id": 5, "cmd": "shutdown"}
-    <- {"id": 5, "ok": true}
+    -> {"id": 5, "cmd": "agent_evaluate", "expression": str}
+    <- {"id": 5, "ok": true, "value": str, "drawn": bool}
+
+    -> {"id": 6, "cmd": "agent_show", "geometry": {...}, "label": str,
+        "color": "#rrggbb" | null}
+    <- {"id": 6, "ok": true}
+
+    -> {"id": 7, "cmd": "agent_clear"}
+    <- {"id": 7, "ok": true}
+
+The `agent_` commands are an agent's MCP tool calls (ADR-0018), relayed by
+the extension. `agent_evaluate` evaluates `expression` against a joint of its
+own, run once against the current Fixture (`run.evaluate`), and draws the
+value when it is geometry; `agent_show` draws COMPAS geometry given as its
+JSON data. Both draw into the agent's own layer, which Runs leave alone and
+`agent_clear` empties. An expression that raises answers `ok: false`, its
+`error` what was raised.
+
+    -> {"id": 8, "cmd": "shutdown"}
+    <- {"id": 8, "ok": true}
 
 Two messages travel the other way with no request behind them, both from a
 Knob being dragged in the viewport (`joint_editor.knobs`) rather than from
@@ -92,6 +110,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
+from compas import json_loads
+from compas.colors import Color
+from compas.data import Data
+
 from joint_editor import logs
 from joint_editor.environment import compas_timber_origin
 from joint_editor.knobs import find_knob
@@ -103,6 +125,7 @@ from joint_editor.loop import FuseState
 from joint_editor.loop import decide_push
 from joint_editor.loop import diagnostics_from_result
 from joint_editor.probes import find_probe
+from joint_editor.result import DebugMark
 from joint_editor.stock import choose_fixture
 from joint_editor.ui import EditorPanel
 from joint_editor.viewport import DEFAULT_HOST
@@ -113,6 +136,7 @@ from joint_editor.worker import Worker
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from joint_editor.fixture import Fixture
     from joint_editor.knobs import Knob
     from joint_editor.probes import Probe
     from joint_editor.stock import FixtureChoice
@@ -270,7 +294,10 @@ class Bridge:
             on_analysis=lambda name: self._viewport.set_analysis(name),  # noqa: PLW0108
             on_labels=lambda shown: self._viewport.show_labels(shown),  # noqa: PLW0108
             on_save_params=self._save_params,
+            on_clear_agent=self.handle_agent_clear,
         )
+        # How many marks agents have drawn since they last cleared (ADR-0018).
+        self._agent_marks = 0
         # Joint parameter values dragged in the Panel and not yet saved to
         # the Fixture, for the module they were dragged on. Laid over the
         # Fixture's own `params` on every Run, so typing in the module keeps
@@ -386,6 +413,57 @@ class Bridge:
         self._panel.handle(request["element"], request.get("value"))
         return {"state": self._panel.state()}
 
+    def handle_agent_evaluate(self, request: dict) -> dict:
+        """An agent's `evaluate`: the value's `repr`, drawn as well when it is geometry (ADR-0018).
+
+        On the stdio thread, so it waits behind a Run the extension asked
+        for, and takes the run lock against a Knob's.
+        """
+        expression = request["expression"]
+        source, module_path = self._source, self._module_path
+        if source is None or module_path is None:
+            message = "no Joint Module has run yet: open one in the editor"
+            raise RuntimeError(message)
+        fixture, diagnostics = self._fixture(module_path, source)
+        if fixture is None:
+            raise RuntimeError(diagnostics[0]["message"])
+        with self._run_lock:
+            evaluation = self._worker.evaluate(source, fixture, expression, filename=module_path)
+        if not evaluation.ok:
+            raise RuntimeError(evaluation.text)
+        if evaluation.geometry is not None:
+            self._show_agent_mark(DebugMark(label=expression, geometry=evaluation.geometry), None)
+        return {"value": evaluation.text, "drawn": evaluation.geometry is not None}
+
+    def handle_agent_show(self, request: dict) -> dict:
+        """An agent's `show`: COMPAS geometry, as its JSON data, drawn under `label`."""
+        try:
+            geometry = json_loads(json.dumps(request["geometry"]))
+        except Exception as exc:
+            message = f'geometry must be COMPAS JSON, {{"dtype": ..., "data": ...}}: {exc}'
+            raise ValueError(message) from exc
+        if not isinstance(geometry, Data):
+            message = f"not COMPAS geometry: {type(geometry).__name__}"
+            raise TypeError(message)
+        color = request.get("color")
+        self._show_agent_mark(DebugMark(label=request.get("label") or "", geometry=geometry), color)
+        return {}
+
+    def handle_agent_clear(self, request: dict | None = None) -> dict:  # noqa: ARG002 - carries nothing
+        """Take away everything agents drew - asked by an agent, or pressed in the Panel."""
+        self._viewport.clear_agent_marks()
+        self._agent_marks = 0
+        self._panel.show_agent_marks(0)
+        return {}
+
+    def _show_agent_mark(self, mark: DebugMark, color: str | None) -> None:
+        if color:
+            self._viewport.show_agent_mark(mark, Color.from_hex(color))
+        else:
+            self._viewport.show_agent_mark(mark)
+        self._agent_marks += 1
+        self._panel.show_agent_marks(self._agent_marks)
+
     def close(self) -> None:
         """Shut down the Knob run thread and the Worker."""
         logger.info("bridge closing")
@@ -403,27 +481,14 @@ class Bridge:
         one and a Knob being dragged - so a value reached by dragging is
         drawn, ghosted and reported exactly like one reached by typing.
         """
-        module_path, fixture_path = self._module_path, self._fixture_path
-        if module_path is None or fixture_path is None:
+        module_path = self._module_path
+        if module_path is None or self._fixture_path is None:
             # A Knob can be dragged before the first Run has told this bridge
             # which Fixture the module is paired with. Nothing to run against.
             return False, []
-        try:
-            choice = choose_fixture(source, fixture_path, fallback=self._last_choice.get(module_path))
-        except Exception as exc:  # noqa: BLE001 - any unreadable Fixture is one diagnostic
-            logger.warning("fixture %s did not load: %s", fixture_path, exc)
-            return False, [_diagnostic_dict(f"fixture: {exc}", "error")]
-        self._panel.show_fixture(choice)
-        fixture = choice.fixture
+        fixture, problems = self._fixture(module_path, source)
         if fixture is None:
-            logger.info("no fixture for %s: %s", Path(module_path).name, choice.problem)
-            return False, [_diagnostic_dict(choice.problem or "no Fixture to run against", "error")]
-        if fixture.beams:
-            self._last_choice[module_path] = choice
-        if module_path != self._param_module:
-            self._param_module, self._param_overrides = module_path, {}
-        if self._param_overrides:
-            fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
+            return False, problems
 
         with self._run_lock:
             started = time.monotonic()
@@ -468,6 +533,29 @@ class Bridge:
         for diagnostic in diagnostics:
             logger.debug("  %s: %s", diagnostic["severity"], diagnostic["message"])
         return pushed, diagnostics
+
+    def _fixture(self, module_path: str, source: str) -> tuple[Fixture | None, list[dict]]:
+        """The Fixture `source` runs against, dragged parameters laid over it; or why there is none."""
+        fixture_path = self._fixture_path
+        if fixture_path is None:
+            return None, [_diagnostic_dict("no Fixture to run against", "error")]
+        try:
+            choice = choose_fixture(source, fixture_path, fallback=self._last_choice.get(module_path))
+        except Exception as exc:  # noqa: BLE001 - any unreadable Fixture is one diagnostic
+            logger.warning("fixture %s did not load: %s", fixture_path, exc)
+            return None, [_diagnostic_dict(f"fixture: {exc}", "error")]
+        self._panel.show_fixture(choice)
+        fixture = choice.fixture
+        if fixture is None:
+            logger.info("no fixture for %s: %s", Path(module_path).name, choice.problem)
+            return None, [_diagnostic_dict(choice.problem or "no Fixture to run against", "error")]
+        if fixture.beams:
+            self._last_choice[module_path] = choice
+        if module_path != self._param_module:
+            self._param_module, self._param_overrides = module_path, {}
+        if self._param_overrides:
+            fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
+        return fixture, []
 
     # ---- Knobs and Probes ---------------------------------------------------------------------
 
@@ -584,6 +672,9 @@ HANDLERS = {
     "cursor": Bridge.handle_cursor,
     "panel": Bridge.handle_panel,
     "panel_event": Bridge.handle_panel_event,
+    "agent_evaluate": Bridge.handle_agent_evaluate,
+    "agent_show": Bridge.handle_agent_show,
+    "agent_clear": Bridge.handle_agent_clear,
 }
 
 

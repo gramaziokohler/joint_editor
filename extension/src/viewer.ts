@@ -24,6 +24,9 @@ export const VIEWER_HOST = "127.0.0.1";
 // reopened after a very long session can miss early adds until the next Run. Key frames by object if that bites.
 const REPLAY_LIMIT_BYTES = 256 * 1024 * 1024;
 
+// How long the webview has to answer a snapshot, a page loading for the first time included.
+const SNAPSHOT_TIMEOUT_MS = 15_000;
+
 /** The overlay's two requests, the only ones the webview may relay to the bridge. */
 export type PanelCommand = "panel" | "panel_event";
 
@@ -109,6 +112,8 @@ export class ViewerPanel implements vscode.Disposable {
   // Messages wait here until the page says it has a viewer to give them to.
   private ready = false;
   private pending: unknown[] = [];
+  private nextSnapshot = 0;
+  private readonly snapshots = new Map<number, (reply: { png?: string; error?: string }) => void>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -144,6 +149,29 @@ export class ViewerPanel implements vscode.Disposable {
     this.log.info("viewport opened");
   }
 
+  /**
+   * The view as a PNG, base64-encoded, for an agent's `snapshot()` (ADR-0018).
+   * Opens the viewport if it is not, since there is nothing to render otherwise.
+   */
+  snapshot(): Promise<string> {
+    if (!this.panel) {
+      this.open();
+    }
+    const id = ++this.nextSnapshot;
+    return new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.snapshots.delete(id);
+        reject(new Error("the viewport did not answer"));
+      }, SNAPSHOT_TIMEOUT_MS);
+      this.snapshots.set(id, (reply) => {
+        clearTimeout(timer);
+        this.snapshots.delete(id);
+        reply.png ? resolve(reply.png) : reject(new Error(reply.error ?? "the viewport sent no image"));
+      });
+      this.post({ type: "snapshot", id });
+    });
+  }
+
   /** Empties the scene, along with the replay a reopened webview would be filled from. */
   reset(): void {
     this.server.clear();
@@ -165,7 +193,15 @@ export class ViewerPanel implements vscode.Disposable {
     void this.panel.webview.postMessage(message);
   }
 
-  private receive(message: { type?: string; id?: number; cmd?: string; body?: Record<string, unknown>; message?: string }): void {
+  private receive(message: {
+    type?: string;
+    id?: number;
+    cmd?: string;
+    body?: Record<string, unknown>;
+    message?: string;
+    png?: string;
+    error?: string;
+  }): void {
     if (message.type === "ready") {
       this.ready = true;
       const queued = this.pending;
@@ -179,6 +215,8 @@ export class ViewerPanel implements vscode.Disposable {
         (state) => reply({ state }),
         (error: Error) => reply({ error: error.message }),
       );
+    } else if (message.type === "snapshot-reply" && message.id !== undefined) {
+      this.snapshots.get(message.id)?.(message);
     } else if (message.type === "viewer-error") {
       this.log.warn(`viewport: ${message.message}`);
     }
@@ -235,7 +273,16 @@ function viewerHtml(webview: vscode.Webview, media: vscode.Uri): string {
       };
 
       let viewer;
+      let snapshot;
       window.addEventListener("message", ({ data: message }) => {
+        if (message.type === "snapshot") {
+          try {
+            vscode.postMessage({ type: "snapshot-reply", id: message.id, png: snapshot() });
+          } catch (error) {
+            vscode.postMessage({ type: "snapshot-reply", id: message.id, error: String(error && error.message ? error.message : error) });
+          }
+          return;
+        }
         if (message.type === "panel-reply") {
           const request = waiting.get(message.id);
           waiting.delete(message.id);
@@ -251,7 +298,9 @@ function viewerHtml(webview: vscode.Webview, media: vscode.Uri): string {
       });
 
       import(${JSON.stringify(asset("viewer", "index.js"))})
-        .then(({ createViewer }) => {
+        .then((module) => {
+          const { createViewer } = module;
+          snapshot = module.snapshot;
           viewer = createViewer(document.getElementById("viewer"), {
             mode: "embedded",
             defaultLighting: true,

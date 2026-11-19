@@ -76,6 +76,9 @@ ANALYSIS_OFF = "off"
 # One element per joint parameter, under this prefix and the parameter's name.
 PARAM = "param:"
 SAVE_PARAMS = "save_params"
+# What an agent drew (ADR-0018), and the button that takes it away.
+AGENT = "agent"
+CLEAR_AGENT = "clear_agent"
 
 
 def _describe(result: RunResult) -> tuple[str, str]:
@@ -146,12 +149,14 @@ class EditorPanel(Panel):
         on_analysis: Callable[[str | None], None] | None = None,
         on_labels: Callable[[bool], None] | None = None,
         on_save_params: Callable[[], None] | None = None,
+        on_clear_agent: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self.add_group(STATUS, "status")
         self.add_group(DISPLAY, "toolbar")
         self.add_group(PARAMS, "card", "Parameters")
         self.add_group(CURSOR, "card", "At cursor")
+        self.add_group(AGENT, "card", "Agent")
         # Which `compas_timber` the Runs import (ADR-0016). In the status
         # bar, because it holds for the whole session rather than for one Run.
         self._environment = self.add(
@@ -202,6 +207,7 @@ class EditorPanel(Panel):
         self._params: dict[str, tuple[NumberControl | None, Element]] = {}
         self._on_param = on_param
         self._on_save_params = on_save_params
+        self._on_clear_agent = on_clear_agent
 
     def show_params(self, params: Sequence[JointParam], *, unsaved: int = 0) -> None:
         """Offer a control for each of the joint's parameters, and a way to keep what was dragged.
@@ -224,6 +230,15 @@ class EditorPanel(Panel):
                 self.add(Button(SAVE_PARAMS, "Save parameters to Fixture", on_press=self._on_save_params), PARAMS)
             elif not unsaved and SAVE_PARAMS in self:
                 self.remove(SAVE_PARAMS)
+
+    def show_agent_marks(self, count: int) -> None:
+        """Say how many marks agents have drawn, with a button to clear them, while there are any."""
+        with self._lock:
+            if CLEAR_AGENT in self:
+                self.remove(CLEAR_AGENT)
+            if count:
+                label = f"Clear {count} agent drawing{'s' if count != 1 else ''}"
+                self.add(Button(CLEAR_AGENT, label, on_press=self._on_clear_agent), AGENT)
 
     def _show_param(self, param: JointParam) -> None:
         """Update `param`'s control in place, or give it a new one. Callers hold the lock."""

@@ -46,10 +46,13 @@ from typing import Any
 
 from joint_editor import logs
 from joint_editor.result import BeamResult
+from joint_editor.result import Evaluation
 from joint_editor.result import RunResult
 from joint_editor.result import WorkerDeath
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from joint_editor.fixture import Fixture
     from joint_editor.probes import Probe
 
@@ -87,9 +90,10 @@ def _worker_main(request_queue: Any, response_queue: Any) -> None:
         message = request_queue.get()
         if message is None:
             return
-        source, fixture, filename, probe = message
+        # `run` or `evaluate` (ADR-0018), by name: both are `joint_editor.run`'s.
+        name, args, kwargs = message
         try:
-            result = run_module.run(source, fixture, filename=filename, probe=probe)
+            result = getattr(run_module, name)(*args, **kwargs)
         except Exception as exc:  # noqa: BLE001 - forwarded verbatim, as the primary seam does
             response_queue.put(("raise", exc))
             continue
@@ -240,8 +244,8 @@ class Worker:
         self._kill()
         self._ensure_started()
 
-    def _await_ready(self, fixture: Fixture) -> RunResult | None:
-        """Wait for the subprocess to finish its imports; a death result if it never does."""
+    def _await_ready(self, dead: Callable[[str], Any]) -> Any:
+        """Wait for the subprocess to finish its imports; `dead(message)` if it never does."""
         assert self._response_queue is not None  # noqa: S101 - `_ensure_started` set it
         deadline = time.monotonic() + STARTUP_TIMEOUT
         while not self._ready:
@@ -249,7 +253,7 @@ class Worker:
             if remaining <= 0:
                 logger.warning("Worker did not finish starting within %.0f s; killing it", STARTUP_TIMEOUT)
                 self._kill()
-                return _worker_death_result(fixture, "Worker did not finish starting; killed")
+                return dead("Worker did not finish starting; killed")
             try:
                 kind, _ = self._response_queue.get(timeout=min(0.05, remaining))
             except queue.Empty:
@@ -257,7 +261,7 @@ class Worker:
                     exitcode = getattr(self._process, "exitcode", None)
                     logger.warning("Worker process died while starting (exitcode %s)", exitcode)
                     self._kill()
-                    return _worker_death_result(fixture, "Worker process died while starting")
+                    return dead("Worker process died while starting")
                 continue
             # Nothing else can arrive before it: no request has been sent.
             assert kind == "ready"  # noqa: S101
@@ -299,14 +303,41 @@ class Worker:
         -------
         The Run's result, or a `WorkerDeath` Stale result if it never came back.
         """
+        return self._call(
+            "run",
+            (source, fixture),
+            {"filename": filename, "probe": probe},
+            dead=lambda message: _worker_death_result(fixture, message),
+            timeout=timeout,
+        )
+
+    def evaluate(
+        self, source: str, fixture: Fixture, expression: str, *, filename: str = "<joint_module>"
+    ) -> Evaluation:
+        """`joint_editor.run.evaluate` in the subprocess, under the same leash as a Run (ADR-0018).
+
+        A death answers as a failed `Evaluation`, and the next call starts a
+        fresh subprocess, as for a Run.
+        """
+        return self._call(
+            "evaluate",
+            (source, fixture, expression),
+            {"filename": filename},
+            dead=lambda message: Evaluation(text=message, ok=False),
+        )
+
+    def _call(
+        self, name: str, args: tuple, kwargs: dict, *, dead: Callable[[str], Any], timeout: float | None = None
+    ) -> Any:
+        """Call `joint_editor.run.<name>` in the subprocess; `dead(message)` if it never comes back."""
         self._ensure_started()
-        not_started = self._await_ready(fixture)
+        not_started = self._await_ready(dead)
         if not_started is not None:
             return not_started
         # `_ensure_started` sets both or raises; narrowing for the type checker.
         assert self._request_queue is not None  # noqa: S101
         assert self._response_queue is not None  # noqa: S101
-        self._request_queue.put((source, fixture, filename, probe))
+        self._request_queue.put((name, args, kwargs))
 
         deadline = time.monotonic() + (self._timeout if timeout is None else timeout)
         poll_interval = 0.05
@@ -315,7 +346,7 @@ class Worker:
             if remaining <= 0:
                 logger.warning("Run exceeded its wall-clock leash; killing the Worker")
                 self._replace()
-                return _worker_death_result(fixture, "Run exceeded its wall-clock leash; Worker killed")
+                return dead("Run exceeded its wall-clock leash; Worker killed")
             try:
                 kind, payload = self._response_queue.get(timeout=min(poll_interval, remaining))
             except queue.Empty:
@@ -323,7 +354,7 @@ class Worker:
                     exitcode = getattr(self._process, "exitcode", None)
                     logger.warning("Worker process died unexpectedly (exitcode %s)", exitcode)
                     self._replace()
-                    return _worker_death_result(fixture, "Worker process died unexpectedly")
+                    return dead("Worker process died unexpectedly")
                 continue
 
             if kind == "raise":

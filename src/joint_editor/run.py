@@ -61,6 +61,7 @@ from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
 from joint_editor.result import DebugMarkFailure
+from joint_editor.result import Evaluation
 from joint_editor.result import FeatureFailure
 from joint_editor.result import JointParam
 from joint_editor.result import LoadFailure
@@ -135,7 +136,7 @@ class _DebugCollector:
         self.marks.append(DebugMark(label=label, geometry=geometry))
 
 
-def _short_repr(value: Any) -> str:
+def _short_repr(value: Any, limit: int = REPR_LIMIT) -> str:
     """`value` as one line of text for the Panel, however badly it behaves.
 
     A `repr` in the developer's own module is code like any other in it, so
@@ -146,7 +147,7 @@ def _short_repr(value: Any) -> str:
     except Exception as exc:  # noqa: BLE001 - a developer's own __repr__ is not this Run's failure
         return f"<{type(value).__name__}: repr raised {type(exc).__name__}>"
     text = " ".join(text.split())
-    return text if len(text) <= REPR_LIMIT else text[: REPR_LIMIT - 1] + "\u2026"
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
 
 def _is_drawable(geometry: Any) -> bool:
@@ -347,8 +348,10 @@ def _noting_line(method: Callable[[], None], filename: str, lines: list[int | No
     return noted
 
 
-def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, filename: str) -> RunResult:
-    """The part of a Run after the class has loaded: build the model, join, and read the beams back."""
+def _join(
+    joint_class: type, fixture: Fixture, collector: _DebugCollector, filename: str
+) -> tuple[list[Beam], Any, list, list[int | None]]:
+    """Build the model and join: the beams, the joint, its joining errors, and the module lines they escaped from."""
     model = TimberModel()
     beams = [spec.to_beam() for spec in fixture.beams]
     for beam in beams:
@@ -372,6 +375,12 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, 
     # into the module's globals above, and has been live since.
     with debug.listen(collector):
         joining_errors = model.process_joinery()
+    return beams, joint, joining_errors, escaped
+
+
+def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, filename: str) -> RunResult:
+    """The part of a Run after the class has loaded: build the model, join, and read the beams back."""
+    beams, _, joining_errors, escaped = _join(joint_class, fixture, collector, filename)
 
     errors_by_beam_id: dict[int, list[BeamJoiningFailure]] = {}
     for bje in joining_errors:
@@ -411,4 +420,33 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, 
         debug_mark_failures=tuple(collector.failures),
         probes=tuple(collector.probes),
         analysis=analyse(beams, _beam_names(fixture)),
+    )
+
+
+# How much of a value's `repr` an agent gets back: more than the Panel's one
+# line, since it is read rather than glanced at, but bounded.
+EVALUATION_REPR_LIMIT = 10_000
+
+
+def evaluate(source: str, fixture: Fixture, expression: str, *, filename: str = "<joint_module>") -> Evaluation:
+    """An agent's question about the joint, answered against a model of its own (ADR-0018).
+
+    Builds the Fixture's beams, runs the joint once, and evaluates
+    `expression` with the module's names in scope and `self` the joint after
+    `process_joinery()` - whether or not its features applied, since a joint
+    that fails is the one most worth asking about. The model is thrown away
+    afterwards, so whatever the expression does to it reaches nothing else.
+    """
+    namespace: dict[str, Any] = {}
+    try:
+        joint_class = select_joint_class(source, filename, preferred_name=fixture.joint_class, namespace=namespace)
+        if not fixture.role_bindings:
+            fixture = replace(fixture, role_bindings=guess_role_bindings(joint_class, len(fixture.beams)))
+        _, joint, _, _ = _join(joint_class, fixture, _DebugCollector(), filename)
+        # In the globals rather than the locals, so a comprehension in the expression sees it too.
+        value = eval(expression, {**namespace, "self": joint})  # noqa: S307 - the developer's own environment, ADR-0018
+    except Exception as exc:  # noqa: BLE001 - the expression's failure is the answer
+        return Evaluation(text=f"{type(exc).__name__}: {exc}", ok=False)
+    return Evaluation(
+        text=_short_repr(value, EVALUATION_REPR_LIMIT), ok=True, geometry=value if _is_drawable(value) else None
     )

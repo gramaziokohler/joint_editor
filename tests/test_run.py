@@ -18,6 +18,7 @@ from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import FeatureFailure
 from joint_editor.result import LoadFailure
 from joint_editor.result import SyntaxFailure
+from joint_editor.run import evaluate
 from joint_editor.run import run
 from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE
 from tests.conftest import DEBUG_MARK_SOURCE
@@ -563,3 +564,51 @@ def test_each_beam_is_named_on_top_and_away_from_the_other_beams():
         assert beam.label_point.z > middle.z  # above the beam, not inside it
         # Further from the other beam than the beam's own middle is.
         assert beam.label_point.distance_to_point(others[0]) > middle.distance_to_point(others[0])
+
+
+# ---- An agent's evaluate (ADR-0018) -----------------------------------------------------------
+
+
+def test_evaluate_answers_with_the_repr_of_the_value_against_the_joint():
+    evaluation = evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "type(self).__name__")
+
+    assert evaluation.ok
+    assert evaluation.text == "'MyTButtJoint'"
+    assert evaluation.geometry is None
+
+
+def test_evaluate_sees_the_modules_own_names_and_self_inside_a_comprehension():
+    evaluation = evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "[b is self.main_beam for b in self.elements]")
+
+    assert evaluation.ok
+    assert evaluation.text == "[True, False]"
+    assert evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "TButtJoint.__name__").text == "'TButtJoint'"
+
+
+def test_evaluate_hands_back_geometry_it_can_draw():
+    evaluation = evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "self.main_beam.centerline")
+
+    assert evaluation.ok
+    assert evaluation.geometry is not None
+    assert evaluation.geometry.start == Point(0, 0, 0)
+
+
+def test_evaluate_reports_what_the_expression_raised():
+    evaluation = evaluate(T_BUTT_JOINT_SOURCE, t_fixture(), "self.no_such_thing")
+
+    assert not evaluation.ok
+    assert evaluation.text.startswith("AttributeError")
+
+
+def test_evaluate_still_answers_about_a_joint_that_failed_to_join():
+    evaluation = evaluate(T_BUTT_JOINT_SOURCE, non_intersecting_fixture(), "self.main_beam.width")
+
+    assert evaluation.ok
+    assert evaluation.text == "60.0"
+
+
+def test_what_evaluate_does_to_its_joint_reaches_no_later_run():
+    source = T_BUTT_JOINT_SOURCE + "\nLEFT_ALONE = 1\n"
+    evaluate(source, t_fixture(), "globals().update(LEFT_ALONE=2)")
+
+    assert evaluate(source, t_fixture(), "LEFT_ALONE").text == "1"
