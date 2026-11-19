@@ -39,6 +39,7 @@ export function expandWorkspaceFolder(value: string, resource: vscode.Uri): stri
 // the Python extension's `updateActiveEnvironmentPath` then changes nothing.
 interface PythonEnvironmentsApi {
   resolveEnvironment(context: vscode.Uri): Promise<object | undefined>;
+  getEnvironment(scope: vscode.Uri): Promise<{ execInfo?: { run?: { executable?: string } } } | undefined>;
   setEnvironment(scope: vscode.Uri, environment: object): Promise<void>;
 }
 
@@ -60,6 +61,11 @@ async function pythonExtensionApi(): Promise<PythonExtensionApi | undefined> {
 
 /** The interpreter the Python extension has selected for `resource`. */
 export async function selectedInterpreter(resource: vscode.Uri): Promise<string> {
+  // Where it is installed, the Python extension's own record can be stale.
+  const fromEnvs = (await (await pythonEnvironmentsApi())?.getEnvironment(resource))?.execInfo?.run?.executable;
+  if (fromEnvs) {
+    return fromEnvs;
+  }
   const execCommand = (await pythonExtensionApi())?.settings?.getExecutionDetails?.(resource)?.execCommand;
   if (execCommand && execCommand.length > 0) {
     return execCommand[0];
