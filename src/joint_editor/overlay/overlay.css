@@ -60,6 +60,7 @@
   --je-border: var(--vscode-widget-border, #313131);
   --je-bar: var(--vscode-statusBar-background, #181818);
   --je-bar-border: var(--vscode-statusBar-border, #2b2b2b);
+  --je-bar-text: var(--vscode-statusBar-foreground, #cccccc);
   --je-text: var(--vscode-foreground, #cccccc);
   --je-muted: var(--vscode-descriptionForeground, #9d9d9d);
   --je-control: var(--vscode-input-background, #2b2b2b);
@@ -210,6 +211,7 @@
   align-items: center;
   gap: 18px;
   white-space: nowrap;
+  color: var(--je-bar-text);
   background: var(--je-bar);
   border-top: 1px solid var(--je-bar-border);
 }
@@ -236,8 +238,9 @@
   font-weight: 400;
 }
 
+/* The status bar has no muted colour of its own, so dim its foreground. */
 .je-status .je-label.je-mono + .je-value {
-  color: var(--je-muted);
+  opacity: 0.75;
 }
 
 .je-offline {
@@ -341,7 +344,8 @@
   grid-template-columns: auto minmax(0, 1fr);
 }
 
-.je-card .je-button {
+/* `button.`: the element's wrapper carries `.je-button` too. */
+.je-card button.je-button {
   grid-column: 1 / -1;
   margin-top: 6px;
 }
@@ -418,7 +422,7 @@
   cursor: pointer;
 }
 
-.je-button {
+button.je-button {
   font: inherit;
   height: 28px;
   padding: 0 10px;
@@ -429,7 +433,7 @@
   border: 1px solid var(--je-border);
 }
 
-.je-button:hover {
+button.je-button:hover {
   background: var(--je-track);
 }
 
