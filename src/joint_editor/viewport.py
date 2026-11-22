@@ -50,10 +50,12 @@ from uuid import uuid4
 
 from compas.colors import Color
 from compas.datastructures import Mesh
+from compas.geometry import Cylinder
 from compas.geometry import Frame
 from compas.geometry import Line
 from compas.geometry import Plane
 from compas.geometry import Point
+from compas.geometry import Polyline
 from compas.geometry import Scale
 from compas.geometry import Vector
 from compas_threejs.materials import LineMaterial
@@ -194,6 +196,20 @@ CAMERA_MARGIN = 1.3
 # constant keeps it readable next to the beams it usually cuts.
 DEBUG_PLANE_SIZE = 240.0
 
+# How thick a `Line` or `Polyline` Debug Mark is drawn, in Fixture millimetres.
+# WebGL draws every line one pixel wide whatever width it is asked for, which
+# is too faint to read next to the beams, so these are drawn as thin tubes.
+DEBUG_LINE_RADIUS = 2.0
+
+
+def _tube(polyline: Polyline) -> Mesh:
+    """A thin 8-sided tube along `polyline`, one cylinder per segment. See `DEBUG_LINE_RADIUS`."""
+    tube = Mesh()
+    for segment in polyline.lines:
+        if segment.length > 0:
+            tube.join(Mesh.from_shape(Cylinder.from_line_and_radius(segment, DEBUG_LINE_RADIUS), u=8))
+    return tube
+
 
 def _drawable(geometry: Data) -> Data:
     """The geometry actually sent to the viewer for a Debug Mark.
@@ -202,9 +218,13 @@ def _drawable(geometry: Data) -> Data:
     and then the viewer has nothing it can draw, so the mark shows up as a
     bare label floating in space. Both are given a finite square patch at
     their origin, lying in the plane and oriented by its own axes, so the
-    mark reads as the surface it stands for. Everything else is drawn as
-    handed over.
+    mark reads as the surface it stands for. A `Line` or `Polyline` becomes a
+    thin tube (`DEBUG_LINE_RADIUS`). Everything else is drawn as handed over.
     """
+    if isinstance(geometry, Line):
+        return _tube(Polyline([geometry.start, geometry.end]))
+    if isinstance(geometry, Polyline):
+        return _tube(geometry)
     if isinstance(geometry, Plane):
         frame = Frame.from_plane(geometry)
     elif isinstance(geometry, Frame):
@@ -292,6 +312,10 @@ def _mark_anchor(geometry: Data) -> Point | None:
     that has none (e.g. a bare `Plane` with no natural "here" point) - the
     mark still draws, just without a `TextTag`.
     """
+    # Before `.point`, which on a Line is its start: lines drawn from one spot
+    # (a joint's location, say) would stack all their labels there.
+    if isinstance(geometry, Line):
+        return geometry.midpoint
     point = getattr(geometry, "point", None)
     if isinstance(point, Point):
         return point

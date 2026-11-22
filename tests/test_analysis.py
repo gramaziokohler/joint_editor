@@ -26,6 +26,15 @@ def test_every_analysis_is_drawn_for_both_directions_of_a_pair():
     assert [mark.label for mark in layers["towards"] if mark.label] == ["main → cross", "cross → main"]
 
 
+def test_a_towards_label_hangs_off_the_arrows_tail_not_its_middle():
+    """Arrows of a pair point into the same joint, so mid-shaft labels crowd together there."""
+    tail, rest = (mark.geometry for mark in analyse(_beams(), ["main", "cross"])["towards"][:2])
+    assert isinstance(tail, Line) and isinstance(rest, Line)
+
+    assert tail.end == rest.start  # one shaft, in two pieces
+    assert tail.length < rest.length / 5  # so the label, at the tail's middle, sits by the arrow's start
+
+
 def test_the_facing_side_is_the_one_marked_and_there_is_one_per_direction():
     facing = [mark.label for mark in analyse(_beams(), ["main", "cross"])["incidence"] if mark.label.startswith("▶")]
 

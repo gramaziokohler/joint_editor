@@ -20,6 +20,7 @@ from joint_editor.viewport import ANALYSIS_MATERIALS
 from joint_editor.viewport import BEAM_GUID_TAIL
 from joint_editor.viewport import BEAM_MATERIALS
 from joint_editor.viewport import CAMERA_FOV
+from joint_editor.viewport import DEBUG_MARK_COLOR
 from joint_editor.viewport import DEBUG_MARK_POINT_MATERIAL
 from joint_editor.viewport import GHOST_MATERIAL
 from joint_editor.viewport import REF_SIDE_MATERIALS
@@ -386,6 +387,44 @@ def test_a_frame_mark_is_drawn_as_a_finite_surface():
 
     drawn = [geometry for geometry, _ in connection.calls]
     assert isinstance(drawn[0], Mesh)
+
+
+def test_line_and_polyline_marks_are_drawn_as_tubes_in_the_mark_colour():
+    """WebGL draws lines a pixel wide, too faint next to the beams."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    line = Line(Point(0, 0, 0), Point(100, 0, 0))
+    polyline = Polyline([[0, 0, 0], [100, 0, 0], [100, 100, 0]])
+
+    viewport.push(
+        RunResult(
+            beams=(),
+            debug_marks=(DebugMark(label="edge", geometry=line), DebugMark(label="path", geometry=polyline)),
+        )
+    )
+
+    (tube, material), (path, _) = connection.calls
+    assert isinstance(tube, Mesh) and isinstance(path, Mesh)
+    assert path.number_of_faces() > tube.number_of_faces()  # one cylinder per segment
+    assert material.color == DEBUG_MARK_COLOR
+    # Labelled off the line it was given, as before it became a tube.
+    assert [tag.text for tag in connection.tags] == ["edge"]
+
+
+def test_lines_drawn_from_one_point_are_labelled_at_their_middles_not_stacked_at_the_start():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    joint = Point(0, 0, 0)
+    marks = (
+        DebugMark(label="towards joint", geometry=Line(joint, Point(300, 0, 0))),
+        DebugMark(label="towards joint", geometry=Line(joint, Point(0, -300, 0))),
+    )
+
+    viewport.push(RunResult(beams=(), debug_marks=marks))
+
+    first, second = (tag.point for tag in connection.tags)
+    assert first.distance_to_point(Point(150, 0, 0).scaled(VIEWER_SCALE)) < 1e-9
+    assert second.distance_to_point(Point(0, -150, 0).scaled(VIEWER_SCALE)) < 1e-9
 
 
 def test_a_mesh_mark_is_drawn_as_the_mesh_it_was_given():

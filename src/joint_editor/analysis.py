@@ -47,6 +47,8 @@ logger = logging.getLogger(__name__)
 LIFT = 12.0
 # How much of a beam's length the `towards` arrow spans.
 ARROW_SHARE = 0.4
+# How much of the arrow the labelled tail is: the label hangs off its middle.
+TAIL_SHARE = 0.1
 
 
 def analyse(beams: Sequence[Beam], names: Sequence[str]) -> dict[str, tuple[DebugMark, ...]]:
@@ -91,17 +93,21 @@ def _side_centre(beam: Beam, side: int) -> Point:
 def _towards(beam: Beam, vector: Vector, label: str) -> list[DebugMark]:
     """An arrow along `vector`, from the middle of `beam`, drawn on its top face rather than inside it.
 
-    Three lines: the shaft, which carries the label, and two unlabelled barbs.
+    The shaft in two pieces: a short tail that carries the label, so it sits
+    at the arrow's start (labels at mid-shaft crowd together where two arrows
+    point into the same joint), then the rest. Then two unlabelled barbs.
     """
     up = beam.frame.zaxis * (beam.height / 2 + LIFT)
     direction = vector.unitized()
     start = beam.centerline.midpoint + up
     tip = start + direction * (beam.centerline.length * ARROW_SHARE)
+    tail = start + direction * (beam.centerline.length * ARROW_SHARE * TAIL_SHARE)
     barb = beam.width / 2
     back = direction * -barb
     side = beam.frame.yaxis * barb
     return [
-        DebugMark(label=label, geometry=Line(start, tip)),
+        DebugMark(label=label, geometry=Line(start, tail)),
+        DebugMark(label="", geometry=Line(tail, tip)),
         DebugMark(label="", geometry=Line(tip, tip + back + side)),
         DebugMark(label="", geometry=Line(tip, tip + back - side)),
     ]
