@@ -3,13 +3,20 @@
 // media/viewer. Also copies the Panel's overlay out of the Python package,
 // its one source, into the media the webview loads (ADR-0017).
 import * as esbuild from "esbuild";
+import { execSync } from "node:child_process";
 import { cpSync, rmSync } from "node:fs";
 
 rmSync("out", { recursive: true, force: true });
 rmSync("media/overlay", { recursive: true, force: true });
 cpSync("../src/joint_editor/overlay", "media/overlay", { recursive: true });
 
+// Which build this is, since the version stays 0.1.0: the commit, `+dirty` when tracked files had
+// uncommitted changes, and the day. Shown in the status bar and logged at startup.
+const git = (args) => execSync(`git ${args}`, { encoding: "utf8" }).trim();
+const build = `${git("rev-parse --short HEAD")}${git("status --porcelain --untracked-files=no") ? "+dirty" : ""} ${new Date().toISOString().slice(0, 10)}`;
+
 const extension = {
+  define: { __JOINT_EDITOR_BUILD__: JSON.stringify(build) },
   entryPoints: ["src/extension.ts"],
   bundle: true,
   external: ["vscode"],

@@ -31,6 +31,9 @@ let viewerServer: ViewerServer;
 let viewer: ViewerPanel;
 let mcp: McpServer;
 let originStatus: vscode.StatusBarItem;
+/** The commit and day this extension was built from, set by esbuild.mjs. */
+declare const __JOINT_EDITOR_BUILD__: string;
+const BUILD = __JOINT_EDITOR_BUILD__;
 let jointModules: JointModules;
 let managed: ManagedEnvironment;
 let workspaceState: vscode.Memento;
@@ -178,8 +181,9 @@ function showOrigin(origin: CompasTimberOrigin | undefined, customPython: string
     originStatus.hide();
     return;
   }
-  originStatus.text = `$(package) compas_timber ${origin.summary}`;
+  originStatus.text = `$(package) compas_timber ${origin.summary} · editor ${BUILD.split(" ")[0]}`;
   originStatus.tooltip = [
+    `Joint Editor build ${BUILD}`,
     `Joint Editor Runs import compas_timber ${origin.summary}`,
     `from ${origin.location ?? "nowhere - it is not installed"}`,
     origin.source ? `(${origin.source})` : "",
@@ -575,6 +579,7 @@ export function activate(context: vscode.ExtensionContext): void {
   if (logFilePath) {
     log.openFile(logFilePath);
   }
+  log.info(`Joint Editor build ${BUILD}`);
   diagnostics = vscode.languages.createDiagnosticCollection("jointEditor");
   extensionUri = context.extensionUri;
   jointModules = new JointModules(log, extensionUri, context.extensionMode === vscode.ExtensionMode.Development);
