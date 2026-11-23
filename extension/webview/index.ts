@@ -8,6 +8,7 @@ import type { CompasViewer, CompasViewerOptions, PluginViewer } from "@compas-de
 import { createViewer as createCompasViewer, definePlugin } from "@compas-dev/compas-threejs-ts";
 
 import { arrange } from "./arrange";
+import { labels } from "./labels";
 import { section } from "./section";
 
 // The plugin API is the one that can render to an image; a plugin is how to get hold of it.
@@ -23,7 +24,7 @@ const capture = definePlugin({
 });
 
 export function createViewer(container: HTMLElement, options: CompasViewerOptions = {}): CompasViewer {
-  return createCompasViewer(container, { ...options, plugins: [arrange, section, capture, ...(options.plugins ?? [])] });
+  return createCompasViewer(container, { ...options, plugins: [arrange, section, labels, capture, ...(options.plugins ?? [])] });
 }
 
 /** The current view as a PNG, base64-encoded: an agent's `snapshot()` (ADR-0018). */

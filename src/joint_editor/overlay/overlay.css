@@ -213,6 +213,47 @@
   box-shadow: var(--je-shadow);
 }
 
+/* The labels plugin: labels on top of each other wait under a count, and
+ * spread out over everything else. The viewer sets each label's z-index
+ * inline, by distance, hence !important. */
+.text-tag {
+  transition: translate 160ms ease-out;
+}
+
+/* Stacking hides a label only once it has slid back under the count. */
+.text-tag.je-label-hidden {
+  visibility: hidden;
+  transition: translate 160ms ease-out, visibility 0s 160ms;
+}
+
+.text-tag.je-label-count {
+  transition: opacity 160ms ease-out;
+}
+
+.text-tag.je-label-count.je-label-spread {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text-tag,
+  .text-tag.je-label-hidden,
+  .text-tag.je-label-count {
+    transition: none;
+  }
+}
+
+.text-tag.je-label-spread,
+.text-tag.je-label-count {
+  z-index: 1000 !important;
+}
+
+.text-tag.je-label-count {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-style: dashed;
+  font-style: italic;
+}
+
 .je-icon-button {
   width: 28px;
   height: 28px;
