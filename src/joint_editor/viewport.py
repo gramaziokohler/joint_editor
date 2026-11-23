@@ -14,7 +14,7 @@ nothing to re-send and is simply skipped.
 
 Reference sides (issue 04) are drawn the same way: each as a translucent
 `Mesh` patch over the whole face, its frame as ordinary `compas.geometry.
-Line`s (one per axis, colour-coded x/y/z) and its index as a `TextTag` at the
+Line`s (one per axis, colour-coded x/y/z) and its name (`RS1`..`RS6`) as a `TextTag` at the
 face's centre - `compas_threejs`'s own vocabulary rather than a bespoke
 "frame" concept, mirroring how ghosting reuses `Material` instead of
 inventing one.
@@ -713,7 +713,7 @@ class Viewport:
                 self._ref_side_geometry.extend((x_line, y_line, z_line))
 
                 tag_point = self._scaled_point(center + frame.zaxis * (REF_SIDE_AXIS_LENGTH * 0.25))
-                tag = TextTag(point=tag_point, text=str(ref_side.index))
+                tag = TextTag(point=tag_point, text=f"RS{ref_side.index}")
                 tag.guid = str(_owned_guid(owner))
                 self._connection.add_tag(tag)
                 self._ref_side_tags.append(tag)

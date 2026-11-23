@@ -156,7 +156,7 @@ def test_every_ref_side_is_drawn_as_three_axis_lines_and_one_tag():
     # one mesh push, plus 3 axis lines per ref side x 6 ref sides
     assert len(connection.calls) == 1 + 4 * 6
     assert len(connection.tags) == 6
-    assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
+    assert [tag.text for tag in connection.tags] == [f"RS{i}" for i in range(1, 7)]
 
 
 def test_a_ref_side_is_highlighted_over_its_face_with_its_index_at_the_centre():
@@ -291,7 +291,7 @@ def test_show_ref_sides_redraws_the_last_runs():
 
     viewport.show_ref_sides()
 
-    assert [tag.text for tag in connection.tags] == [str(i) for i in range(1, 7)]
+    assert [tag.text for tag in connection.tags] == [f"RS{i}" for i in range(1, 7)]
     assert len(connection.calls) == 1 + 4 * 6
 
 
