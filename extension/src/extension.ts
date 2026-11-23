@@ -412,13 +412,17 @@ function applyBufferEdit(edit: BufferEdit): void {
       if (!document || edit.line - 1 >= document.lineCount) {
         // The module was closed mid-drag, or the buffer has moved on past
         // what the bridge was editing. Dropping it is safe: the bridge holds
-        // the value, and the next Run is what reconciles the two.
+        // the value, and the next Run is what reconciles the two. Said, though:
+        // a path that never matches looks like a slider that doesn't write.
+        log.warn(`knob edit dropped: no open document at ${edit.path} with line ${edit.line}`);
         return;
       }
       const workspaceEdit = new vscode.WorkspaceEdit();
       const line = edit.line - 1;
       workspaceEdit.replace(document.uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
-      await vscode.workspace.applyEdit(workspaceEdit);
+      if (!(await vscode.workspace.applyEdit(workspaceEdit))) {
+        log.warn(`VS Code refused a knob edit to ${edit.path}`);
+      }
     })
     .catch((error: Error) => {
       log.warn(`could not apply a knob edit to ${edit.path}: ${error.message}`);

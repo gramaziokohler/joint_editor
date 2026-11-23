@@ -173,7 +173,9 @@ def _claim_protocol_stream() -> Any:
     sys.stdout.flush()
     protocol_fd = os.dup(sys.stdout.fileno())
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
-    return os.fdopen(protocol_fd, "w", buffering=1)
+    # UTF-8 whatever the locale: on Windows it is cp950 or cp1252, and a non-ASCII path would
+    # come back to the extension as one it has no document for.
+    return os.fdopen(protocol_fd, "w", buffering=1, encoding="utf-8")
 
 
 class Wire:
@@ -757,6 +759,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     wire.send({"event": "ready", "compas_timber": bridge.origin.as_dict()})
     logger.info("ready")
     try:
+        # The extension writes UTF-8; Windows would read stdin in its locale encoding.
+        sys.stdin.reconfigure(encoding="utf-8")
         _serve(bridge, sys.stdin, wire)
     finally:
         bridge.close()
