@@ -14,12 +14,19 @@ from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
 
+from compas.datastructures import Graph
+from compas.datastructures import Mesh
+from compas.geometry import Geometry
+
 if TYPE_CHECKING:
     from compas.data import Data
-    from compas.datastructures import Mesh
     from compas.geometry import Frame
     from compas.geometry import Point
     from compas.geometry import Polyline
+
+# What the viewport can draw. Narrower than `Data`: a Beam or a processing is
+# that too, and raises halfway through being drawn.
+DRAWABLE_TYPES = (Geometry, Mesh, Graph)
 
 
 @dataclass(frozen=True)

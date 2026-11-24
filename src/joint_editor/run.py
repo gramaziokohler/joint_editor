@@ -39,7 +39,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from typing import Any
 
-from compas.data import Data
 from compas.datastructures import Mesh
 from compas.geometry import Point
 from compas.geometry import Polyline
@@ -57,6 +56,7 @@ from joint_editor.probes import OBSERVER
 from joint_editor.probes import PROBE_LIMIT
 from joint_editor.probes import REPR_LIMIT
 from joint_editor.probes import instrument
+from joint_editor.result import DRAWABLE_TYPES
 from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import BeamResult
 from joint_editor.result import DebugMark
@@ -88,8 +88,8 @@ class _DebugCollector:
     A call the viewport could not draw is diverted to `failures` instead of
     `marks`. `debug.show()` deliberately takes `Any` - the package knows
     nothing about viewports (ADR-0003) - so this is the first place that can
-    tell, and it has to: the viewport keys geometry by `.guid`, so a marked
-    string would raise mid-push and take every later mark down with it.
+    tell, and it has to: a marked string, beam or processing would raise
+    mid-push and take every later mark down with it.
     """
 
     def __init__(self) -> None:
@@ -151,12 +151,8 @@ def _short_repr(value: Any, limit: int = REPR_LIMIT) -> str:
 
 
 def _is_drawable(geometry: Any) -> bool:
-    """Whether the viewport can draw `geometry` at all.
-
-    It identifies every object by `.guid`, so anything without one cannot be
-    sent.
-    """
-    return isinstance(geometry, Data)
+    """Whether the viewport can draw `geometry` at all."""
+    return isinstance(geometry, DRAWABLE_TYPES)
 
 
 def _roles_by_index(fixture: Fixture) -> dict[int, list[str]]:

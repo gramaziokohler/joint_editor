@@ -521,6 +521,11 @@ class Viewport:
             self._last_result = result
             self._push(result)
 
+    def forget_beams(self) -> None:
+        """Stop remembering meshes to ghost, for a Run of another Joint Module: its beams are not these."""
+        with self._push_lock:
+            self._last_mesh_by_index.clear()
+
     def _push(self, result: RunResult) -> None:
         previously_shown = self._shown_beam_meshes
         shown: list[Mesh] = []
@@ -747,7 +752,9 @@ class Viewport:
             self._connection.remove_object(drawn)
         for tag in tags:
             self._connection.hide_tag(tag)
-        geometry, tags = [], []
+        # In place: should a mark raise, the ones drawn before it are still listed for the next Run to remove.
+        geometry.clear()
+        tags.clear()
 
         for mark in marks:
             # Drawn as `_drawable` renders it, but anchored and coloured off

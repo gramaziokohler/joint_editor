@@ -347,6 +347,39 @@ def test_a_non_geometry_mark_is_reported_rather_than_dropped_silently():
     assert "str" in message
 
 
+UNDRAWABLE_DATA_SOURCE = """
+import debug
+from compas_timber.connections import TButtJoint
+from compas_timber.fabrication import JackRafterCut
+
+
+class MyTButtJoint(TButtJoint):
+    def add_features(self):
+        super().add_features()
+        cut = JackRafterCut()
+        debug.show(cut, "a-cut")
+        debug.show(self.main_beam, "a-beam")
+"""
+
+
+def test_a_marked_processing_or_beam_is_reported_and_not_drawn():
+    """COMPAS `Data` both, but the viewport raises partway through drawing either."""
+    result = run(UNDRAWABLE_DATA_SOURCE, t_fixture())
+
+    assert result.debug_marks == ()
+    reported = [m.message.split(")")[0] for m in result.debug_mark_failures]
+    assert reported == ["debug.show('a-cut'", "debug.show('a-beam'"]
+
+
+def test_a_probed_processing_is_reported_and_not_drawn():
+    probe = Probe(name="cut", line=_probe_line(UNDRAWABLE_DATA_SOURCE, "cut"))
+
+    result = run(UNDRAWABLE_DATA_SOURCE, t_fixture(), probe=probe)
+
+    assert [(p.name, p.drawable) for p in result.probes] == [("cut", False)]
+    assert result.debug_marks == ()
+
+
 # --- Probes: what the cursor's variable held ----------------------------
 
 

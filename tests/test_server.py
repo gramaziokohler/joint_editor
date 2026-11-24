@@ -1,17 +1,25 @@
-"""The two pieces of the bridge that are mechanism rather than glue.
+"""The pieces of the bridge that are mechanism rather than glue.
 
 `joint_editor.server` is deliberately not the primary test seam - it is a
 thin composition of already-tested parts, and the extension it talks to is
-unautomated in v1. These two are the exception: what a Knob drag does to the
-Run queue, and the fact that two threads share one pipe, are both decided
-here and nowhere else.
+unautomated in v1. These are the exception: what a Knob drag does to the
+Run queue, the fact that two threads share one pipe, and which module and
+Fixture a switch of editor tab leaves the bridge on, are decided here and
+nowhere else.
 """
 from __future__ import annotations
 
 import io
 import json
 import threading
+from pathlib import Path
 
+import pytest
+
+from joint_editor import server
+from joint_editor.result import RunResult
+from joint_editor.result import SyntaxFailure
+from joint_editor.server import Bridge
 from joint_editor.server import KnobRuns
 from joint_editor.server import Wire
 
@@ -86,3 +94,158 @@ def test_the_wire_writes_one_json_line_per_message():
 
     assert json.loads(stream.getvalue().rstrip("\n")) == {"event": "edit", "line": 3}
     assert stream.getvalue().endswith("\n")
+
+
+# --- Switching between open Joint Modules ---------------------------------
+
+
+class _FakeViewport:
+    def __init__(self):
+        self.pushed: list = []
+        self.forgotten = 0
+
+    def push(self, result):
+        self.pushed.append(result)
+
+    def forget_beams(self):
+        self.forgotten += 1
+
+    def show(self, **_):
+        pass
+
+
+class _FakeWorker:
+    """Records every Run; `broken` sources fail the way a module that does not load does."""
+
+    def __init__(self, **_):
+        self.runs: list[tuple[str, float]] = []
+        self.before_run = lambda: None
+
+    def start(self):
+        pass
+
+    def close(self):
+        pass
+
+    def run(self, source, fixture, *, filename, probe=None):
+        self.runs.append((filename, fixture.beams[0].width))
+        self.before_run()
+        failure = SyntaxFailure(message="broken", line=1) if "broken" in source else None
+        return RunResult(beams=(), load_failure=failure)
+
+
+class _Editor:
+    """What the extension would send for modules `a` and `b`, each with a Fixture of its own beam width."""
+
+    def __init__(self, bridge, folder):
+        self.bridge = bridge
+        self.folder = folder
+        self.sources = {"a": "x = object()\n\n", "b": "y = object()\n\n"}
+        for name, width in (("a", 10.0), ("b", 20.0)):
+            fixture = {"beams": [{"centerline": [[0, 0, 0], [100, 0, 0]], "width": width, "height": 5}]}
+            (folder / f"{name}.fixture.json").write_text(json.dumps({**fixture, "role_bindings": {}}))
+
+    def _request(self, name, **more):
+        return {
+            "module_path": str(self.folder / f"{name}.py"),
+            "module_source": self.sources[name],
+            "fixture_path": str(self.folder / f"{name}.fixture.json"),
+            **more,
+        }
+
+    def run(self, name):
+        return self.bridge.handle_run(self._request(name, fuse_seconds=1))
+
+    def cursor(self, name, line=2):
+        return self.bridge.handle_cursor(self._request(name, line=line))
+
+    def ran(self):
+        return [(Path(path).name, width) for path, width in self.bridge._worker.runs]
+
+
+class _Wire:
+    def __init__(self):
+        self.sent: list[dict] = []
+        self.arrived = threading.Event()
+
+    def send(self, message):
+        self.sent.append(message)
+        self.arrived.set()
+
+    def wait(self):
+        assert self.arrived.wait(timeout=5)
+        self.arrived.clear()
+
+
+@pytest.fixture
+def editor(monkeypatch, tmp_path):
+    viewport = _FakeViewport()
+    monkeypatch.setattr(server.Viewport, "connect", lambda **_: viewport)
+    monkeypatch.setattr(server, "Worker", _FakeWorker)
+    bridge = Bridge(_Wire(), host="", port=0)
+    yield _Editor(bridge, tmp_path)
+    bridge.close()
+
+
+def test_a_cursor_in_another_module_runs_it_against_its_own_fixture(editor):
+    # All a switch to an already open tab sends is the cursor, on a line with
+    # no Probe to have caused a Run by itself.
+    editor.run("a")
+    editor.cursor("b")
+    editor.bridge._wire.wait()
+
+    assert editor.ran() == [("a.py", 10.0), ("b.py", 20.0)]
+    assert editor.bridge._wire.sent[-1]["path"].endswith("b.py")
+
+
+def test_a_cursor_moving_within_the_module_that_ran_causes_no_run(editor):
+    editor.run("a")
+    editor.cursor("a", line=2)
+    editor.cursor("a", line=3)
+
+    editor.bridge._knob_runs.close()
+    editor.bridge._knob_runs._thread.join(timeout=5)
+    assert editor.ran() == [("a.py", 10.0)]
+
+
+def test_a_broken_module_shows_at_once_when_switched_to_and_ghosts_no_other_joint(editor):
+    # Nothing Runs it again until it is edited, so a fuse it had to wait out
+    # would leave the other joint on screen.
+    editor.sources["b"] = "broken"
+    editor.run("a")
+    forgotten = editor.bridge._viewport.forgotten
+
+    assert editor.run("b")["pushed"] is True
+    assert editor.bridge._viewport.forgotten == forgotten + 1
+
+
+def test_the_fuse_still_holds_back_a_module_that_breaks_while_being_typed(editor):
+    editor.run("a")
+    forgotten = editor.bridge._viewport.forgotten
+    editor.sources["a"] = "broken"
+
+    assert editor.run("a")["pushed"] is False
+    assert editor.bridge._viewport.forgotten == forgotten
+
+
+def test_a_run_the_editor_moved_on_from_does_not_happen(editor):
+    # Queued for `a`, reached after the editor is already on `b`: it would
+    # draw a's source against b's Fixture, over b.
+    editor.run("a")
+    editor.run("b")
+    editor.bridge._knob_run(editor.sources["a"])
+
+    assert editor.ran() == [("a.py", 10.0), ("b.py", 20.0)]
+    assert editor.bridge._wire.sent == []
+
+
+def test_a_run_outlived_by_a_switch_reports_its_diagnostics_on_its_own_module(editor):
+    editor.run("a")
+
+    def switch():
+        editor.bridge._module_path = "elsewhere.py"
+
+    editor.bridge._worker.before_run = switch
+    editor.bridge._knob_run(editor.sources["a"])
+
+    assert editor.bridge._wire.sent[-1]["path"].endswith("a.py")

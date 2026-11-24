@@ -334,6 +334,36 @@ def test_a_mark_absent_from_a_run_is_removed_not_left_lingering():
     assert first_mark.geometry not in connection.shown
 
 
+def test_a_mark_that_raises_leaves_none_of_the_others_behind():
+    """The marks drawn before it were on screen and on no list, so every Run
+    until it was fixed left another set that nothing could remove."""
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    marks = (DebugMark(label="plane", geometry=Plane.worldXY()), DebugMark(label="bad", geometry=object()))
+
+    for _ in range(3):
+        with pytest.raises(AttributeError):
+            viewport.push(RunResult(beams=(), debug_marks=marks))
+    viewport.push(RunResult(beams=(), debug_marks=()))
+
+    drawn = [geometry for geometry, _ in connection.calls]
+    assert len(drawn) == 3
+    assert all(any(geometry is removed for removed in connection.removed) for geometry in drawn)
+    assert set(connection.tags) == set(connection.hidden_tags)
+
+
+def test_forgotten_beams_are_not_ghosted_for_the_next_module():
+    connection = _FakeConnection()
+    viewport = Viewport(connection, spawned=False)
+    viewport.push(RunResult(beams=(BeamResult(mesh=_mesh(), role=None, live=True),)))
+
+    viewport.forget_beams()
+    viewport.push(RunResult(beams=(BeamResult(mesh=None, role=None, live=False),)))
+
+    assert len(connection.calls) == 1  # no ghost
+    assert len(connection.removed) == 1  # and the other module's beam is gone
+
+
 def test_hide_debug_marks_hides_only_debug_marks_not_beam_or_ref_side_geometry():
     connection = _FakeConnection()
     viewport = Viewport(connection, spawned=False)

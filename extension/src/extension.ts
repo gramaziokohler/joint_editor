@@ -469,6 +469,7 @@ function reportCursor(editor: vscode.TextEditor | undefined): void {
       .cursor({
         modulePath: document.uri.fsPath,
         moduleSource: document.getText(),
+        fixturePath: fixturePathForModule(document.uri, fixtureSuffix(document.uri)),
         line: active.selection.active.line + 1,
       })
       .catch((error: Error) => log.debug(`cursor report failed: ${error.message}`));

@@ -152,7 +152,7 @@ curl -s -X POST localhost:9001/joint-editor/panel/event \
 
 To drive the cursor itself you need the stdio protocol, which means talking to
 `python -m joint_editor.server` directly — `{"id":1,"cmd":"cursor",
-"module_path":…,"module_source":…,"line":36}`, 1-based. Its answer names the
+"module_path":…,"module_source":…,"fixture_path":…,"line":36}`, 1-based. Its answer names the
 variable it found, or `null`.
 
 In VS Code, the "Joint Editor" output channel logs every cursor report and

@@ -27,7 +27,7 @@ exist: without one, the Run uses a Stock Fixture (ADR-0015,
         "diagnostics": [{"message": str, "severity": "error"|"warning", "line": int|null}]}
 
     -> {"id": 2, "cmd": "cursor", "module_path": str, "module_source": str,
-        "line": int}
+        "fixture_path": str, "line": int}
     <- {"id": 2, "ok": true, "knob": {"name": str, "line": int} | null,
         "probe": {"name": str, "line": int} | null}
 
@@ -74,7 +74,7 @@ anything the extension asked for:
 1-based like a diagnostic's, `start` and `end` are character offsets into
 it. `diagnostics` is the same list a Run response carries, for the Runs a
 drag causes that the extension never asked for - and, since ADR-0014, for
-the Runs a cursor move causes as well.
+the Runs a cursor move causes as well, arriving in another module included.
 
 At most one of `knob` and `probe` is ever set: they are the two outcomes of
 "which variable is the cursor on", and a Knob wins wherever there is one.
@@ -112,7 +112,6 @@ from typing import Any
 
 from compas import json_loads
 from compas.colors import Color
-from compas.data import Data
 
 from joint_editor import logs
 from joint_editor.environment import compas_timber_origin
@@ -125,6 +124,7 @@ from joint_editor.loop import FuseState
 from joint_editor.loop import decide_push
 from joint_editor.loop import diagnostics_from_result
 from joint_editor.probes import find_probe
+from joint_editor.result import DRAWABLE_TYPES
 from joint_editor.result import DebugMark
 from joint_editor.stock import choose_fixture
 from joint_editor.ui import EditorPanel
@@ -318,6 +318,8 @@ class Bridge:
             host=host, port=port, custom_frontend=custom_frontend, panel=self._panel
         )
         self._fuse_state = FuseState()
+        # The module the last Run was of: what the fuse and the ghosts are about.
+        self._run_module: str | None = None
         # Runs happen on two threads - the stdio one for what the extension
         # asks for, the Knob one for what a drag causes - and the Worker is
         # one subprocess behind one pipe. Serialized here rather than in
@@ -368,7 +370,7 @@ class Bridge:
         self._refresh_cursor()
 
         pushed, diagnostics = self._run(self._source)
-        return {"pushed": pushed, "diagnostics": diagnostics}
+        return {"pushed": pushed, "diagnostics": diagnostics or []}
 
     def handle_cursor(self, request: dict) -> dict:
         """Note where the cursor is, and offer the Panel a Knob for the variable there.
@@ -385,8 +387,10 @@ class Bridge:
         be the one the editor is showing right now, not the one that was
         last drawn.
         """
+        switched = request["module_path"] != self._module_path
         self._module_path = request["module_path"]
         self._source = request["module_source"]
+        self._fixture_path = request["fixture_path"]
         self._cursor_line = request.get("line")
         previous = self._probe
         knob = self._refresh_cursor()
@@ -398,7 +402,9 @@ class Bridge:
         # lines that have no Probe, changes nothing to draw. The Run goes
         # through `KnobRuns` so that scrolling the caret down a file
         # coalesces to wherever it stopped, exactly as a drag does.
-        if self._probe != previous and self._source is not None:
+        # A cursor in another module is the developer switching to it, which
+        # nothing else reports for a file that was already open.
+        if (switched or self._probe != previous) and self._source is not None:
             self._knob_runs.submit(self._source)
 
         return {
@@ -444,7 +450,7 @@ class Bridge:
         except Exception as exc:
             message = f'geometry must be COMPAS JSON, {{"dtype": ..., "data": ...}}: {exc}'
             raise ValueError(message) from exc
-        if not isinstance(geometry, Data):
+        if not isinstance(geometry, DRAWABLE_TYPES):
             message = f"not COMPAS geometry: {type(geometry).__name__}"
             raise TypeError(message)
         color = request.get("color")
@@ -474,10 +480,12 @@ class Bridge:
 
     # ---- Runs ---------------------------------------------------------------------------------
 
-    def _run(self, source: str) -> tuple[bool, list[dict]]:
+    def _run(self, source: str) -> tuple[bool, list[dict] | None]:
         """One Run of `source` against the current Fixture, as (pushed, diagnostics).
 
-        Pushed to the viewport only if the ghosting fuse allows.
+        Pushed to the viewport only if the ghosting fuse allows. The
+        diagnostics are `None` if the Run never happened, the editor having
+        moved on before its turn.
 
         Shared by the two things that cause a Run - the extension asking for
         one and a Knob being dragged - so a value reached by dragging is
@@ -493,6 +501,14 @@ class Bridge:
             return False, problems
 
         with self._run_lock:
+            if source != self._source or module_path != self._module_path:
+                # The editor moved on while this waited; what it shows now has a Run of its own.
+                return False, None
+            if module_path != self._run_module:
+                # Another joint, not a typo mid-keystroke: no fuse to wait out, and no beams of its own to ghost.
+                self._run_module = module_path
+                self._fuse_state = FuseState(failing_since=float("-inf"))
+                self._viewport.forget_beams()
             started = time.monotonic()
             try:
                 probe = self._probe
@@ -660,10 +676,10 @@ class Bridge:
         event - otherwise a value dragged into an error would leave the last
         Run's squiggles standing until the developer typed something.
         """
+        module_path = self._module_path  # before the Run: the editor may switch module during it
         _, diagnostics = self._run(source)
-        self._wire.send(
-            {"event": "diagnostics", "path": self._module_path, "diagnostics": diagnostics}
-        )
+        if diagnostics is not None:
+            self._wire.send({"event": "diagnostics", "path": module_path, "diagnostics": diagnostics})
 
 
 # Every request the extension can send, and the method that answers it. A

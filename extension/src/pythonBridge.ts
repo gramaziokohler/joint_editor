@@ -52,6 +52,7 @@ export interface CompasTimberOrigin {
 export interface CursorRequest {
   modulePath: string;
   moduleSource: string;
+  fixturePath: string;
   line: number;
 }
 
@@ -252,6 +253,7 @@ export class PythonBridge implements vscode.Disposable {
     await this.send("cursor", {
       module_path: request.modulePath,
       module_source: request.moduleSource,
+      fixture_path: request.fixturePath,
       line: request.line,
     });
   }
