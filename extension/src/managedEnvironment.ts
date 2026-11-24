@@ -63,6 +63,19 @@ function pythonIn(environment: string): string {
     : path.join(environment, "bin", "python");
 }
 
+/** Finished building, and its interpreter is still there to spawn. */
+function isReady(environment: string): boolean {
+  return fs.existsSync(path.join(environment, READY_MARKER)) && fs.existsSync(pythonIn(environment));
+}
+
+function pointsAt(link: string, target: string): boolean {
+  try {
+    return fs.realpathSync(link) === fs.realpathSync(target);
+  } catch {
+    return false; // missing, or left dangling by an environment that was removed
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -90,32 +103,30 @@ export class ManagedEnvironment {
       return undefined;
     }
     const environment = path.join(this.root, bundle.id);
-    return fs.existsSync(path.join(environment, READY_MARKER)) ? this.linkCurrent(environment) : undefined;
+    return isReady(environment) ? this.linkCurrent(environment) : undefined;
   }
 
-  /** Points `environments/current` at `environment`; its interpreter, through the link. */
+  /** Points `environments/current` at `environment`; its interpreter, through the link if that worked. */
   private linkCurrent(environment: string): string {
     const current = path.join(this.root, CURRENT);
-    let target: string | undefined;
-    try {
-      target = fs.realpathSync(current);
-    } catch {
-      // missing, or left dangling by an environment that was removed
-    }
-    if (target !== fs.realpathSync(environment)) {
+    if (!pointsAt(current, environment)) {
       try {
-        fs.rmSync(current, { force: true }); // the link only, never what it points at
+        // The link only: `unlink` never touches what it points at, live or dangling.
+        if (fs.lstatSync(current, { throwIfNoEntry: false })) {
+          fs.unlinkSync(current);
+        }
         // A junction on Windows: unlike a symlink, it needs no admin rights.
         fs.symlinkSync(environment, current, "junction");
         this.log.info(`${current} now points at ${environment}`);
         // Pylance looked up the interpreter's search paths under the old target.
         void vscode.commands.executeCommand("python.analysis.restartLanguageServer").then(undefined, () => undefined);
       } catch (error) {
-        // Another window relinking at the same moment; it links the same bundle.
-        this.log.debug(`could not link ${current}: ${(error as Error).message}`);
+        // Perhaps another window relinking at the same moment; it links the same bundle.
+        this.log.warn(`could not link ${current}: ${(error as Error).message}`);
       }
     }
-    return pythonIn(current);
+    // Spawning through a link that did not take is an ENOENT, or an environment an older bundle built.
+    return pythonIn(pointsAt(current, environment) ? current : environment);
   }
 
   /** The environment's interpreter, building the environment first if it has to. */
@@ -252,7 +263,7 @@ export class ManagedEnvironment {
    */
   private async acquire(lock: string, environment: string, report: (message: string) => void): Promise<boolean> {
     for (;;) {
-      if (fs.existsSync(path.join(environment, READY_MARKER))) {
+      if (isReady(environment)) {
         return false;
       }
       try {
