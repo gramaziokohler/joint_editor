@@ -306,7 +306,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(640px, calc(100vw - 24px));
+  /* As wide as the grid needs, so a joint with one parameter gets a narrow panel. */
+  width: fit-content;
+  min-width: 300px;
+  max-width: min(460px, calc(100vw - 24px));
   max-height: min(70vh, 560px);
   border: 1px solid var(--je-border);
   border-radius: 8px;
