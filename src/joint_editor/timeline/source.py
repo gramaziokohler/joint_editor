@@ -130,11 +130,16 @@ def _differing(found: list[float], wanted: list[float]) -> list[int]:
 
 
 def _without_design(tree: ast.Module) -> ast.Module:
+    """`tree` without its design, and without the beams' types, which files written before they were added lack."""
     tree.body = [
         node
         for node in tree.body
-        if not isinstance(node, ast.Assign) or getattr(node.targets[0], "id", None) != "JOINT_DESIGN"
+        if (not isinstance(node, ast.Assign) or getattr(node.targets[0], "id", None) != "JOINT_DESIGN")
+        and ast.unparse(node) != "from compas_timber.elements import Beam"
     ]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.returns and ast.unparse(node.returns) in {"Beam", "list[Beam]"}:
+            node.returns = None
     return tree
 
 

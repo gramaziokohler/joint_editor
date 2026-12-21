@@ -357,15 +357,17 @@ class _Generator:
 
     def write_beams(self):
         w = self.write
+        # Without a type, an editor knows nothing about the beams: compas_timber has none on `element_a`.
+        self.imports.add("from compas_timber.elements import Beam")
         w("# ---- Beams", 1)
         w()
         for index, role in enumerate(self.roles):
             w("@property", 1)
-            w(f"def {role}(self):", 1)
+            w(f"def {role}(self) -> Beam:", 1)
             w(f"return self.{('element_a', 'element_b')[index]}" if index < 2 else f"return self.elements[{index}]", 2)
             w()
         w("@property", 1)
-        w("def beams(self):", 1)
+        w("def beams(self) -> list[Beam]:", 1)
         w(f"return [{', '.join('self.' + role for role in self.roles)}]", 2)
         w()
         topology = self.design["topology"]

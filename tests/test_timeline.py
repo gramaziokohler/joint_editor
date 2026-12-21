@@ -140,6 +140,18 @@ def test_the_beams_are_not_in_the_file_and_one_that_has_them_still_is_a_timeline
     assert generate(design).source == source
 
 
+def test_a_file_from_before_the_beams_had_types_still_is_a_timeline():
+    source = _source()
+    older = source.replace("from compas_timber.elements import Beam\n", "").replace(" -> Beam:", ":")
+    older = older.replace(" -> list[Beam]:", ":")
+    assert "-> " not in older[: older.index("JOINT_DESIGN = ")]
+    design = design_in(older)
+
+    assert untouched(older, design)
+    assert carried(older.replace("def add_features", "def add_feature"), design) is None
+    assert not untouched(older.replace("def add_features(self):", "def add_features(self) -> None:"), design)
+
+
 def test_a_new_joint_on_the_timeline_is_one_untouched_file(tmp_path, capsys):
     path = tmp_path / "corner_joint.py"
 
