@@ -53,23 +53,14 @@ export interface Dimension {
   selected: boolean;
 }
 
-export interface TestBeam {
-  start: number[];
-  end: number[];
-  width: number;
-  height: number;
-  normal: number[] | null;
-  /** The role of the beam its reference side faces */
-  faces: string;
-}
-
 export interface Design {
   version: number;
   name: string;
   description: string;
   topology: string;
   roles: string[];
-  beams: TestBeam[];
+  /** For each role, the role of the beam its reference side faces */
+  beams: { faces: string }[];
   parameters: Parameter[];
   steps: Step[];
   marker: number | null;

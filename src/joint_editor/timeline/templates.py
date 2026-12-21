@@ -9,24 +9,10 @@ from joint_editor.timeline.design import default_design
 from joint_editor.timeline.design import new_parameter
 from joint_editor.timeline.design import new_step
 
-# Test beams, in mm: main_beam first.
-_T_BEAMS = [
-    {"start": [0, 900, 0], "end": [0, 0, 0], "width": 80, "height": 160, "normal": [0, 0, 1], "faces": "cross_beam"},
-    {"start": [-600, 0, 0], "end": [600, 0, 0], "width": 100, "height": 200, "normal": [0, 0, 1], "faces": "main_beam"},
-]
-_L_BEAMS = [
-    {"start": [0, 900, 0], "end": [0, 0, 0], "width": 100, "height": 160, "normal": [0, 0, 1], "faces": "cross_beam"},
-    {"start": [900, 0, 0], "end": [0, 0, 0], "width": 100, "height": 160, "normal": [0, 0, 1], "faces": "main_beam"},
-]
-_X_BEAMS = [
-    {"start": [0, 600, 0], "end": [0, -600, 0], "width": 100, "height": 160, "normal": [0, 0, 1], "faces": "cross_beam"},
-    {"start": [-600, 0, 0], "end": [600, 0, 0], "width": 100, "height": 160, "normal": [0, 0, 1], "faces": "main_beam"},
-]
 
-
-def _design(name, description, topology, beams):
+def _design(name, description, topology):
     design = default_design()
-    design.update(name=name, description=description, topology=topology, beams=[dict(beam) for beam in beams])
+    design.update(name=name, description=description, topology=topology)
     return design
 
 
@@ -46,14 +32,14 @@ def _parameter(design, name, expression, description, kind="length"):
 
 
 def t_butt():
-    design = _design("TButtJoint", "The end of main_beam is cut flush with the side of cross_beam.", "T", _T_BEAMS)
+    design = _design("TButtJoint", "The end of main_beam is cut flush with the side of cross_beam.", "T")
     _step(design, "extend", "Extend main beam", beam="main_beam", plane="cross_beam.ref")
     _step(design, "cut", "Cut main beam", beam="main_beam", plane="cross_beam.ref", keep="rest")
     return design
 
 
 def notched_t_butt():
-    design = _design("NotchedTButtJoint", "The end of main_beam butts against cross_beam, which gets a lap as deep as mill_depth.", "T", _T_BEAMS)
+    design = _design("NotchedTButtJoint", "The end of main_beam butts against cross_beam, which gets a lap as deep as mill_depth.", "T")
     _parameter(design, "mill_depth", "20", "Depth of the lap in cross_beam")
     _step(design, "plane", "Butt plane", name="butt_plane", base="cross_beam.ref", offset="mill_depth", flip=True)
     _step(design, "extend", "Extend main beam", beam="main_beam", plane="@butt_plane")
@@ -64,7 +50,7 @@ def notched_t_butt():
 
 
 def l_butt():
-    design = _design("LButtJoint", "The end of main_beam butts against the side of cross_beam, whose end is cut flush with main_beam's outer side.", "L", _L_BEAMS)
+    design = _design("LButtJoint", "The end of main_beam butts against the side of cross_beam, whose end is cut flush with main_beam's outer side.", "L")
     _step(design, "extend", "Extend main beam", beam="main_beam", plane="cross_beam.ref")
     _step(design, "cut", "Cut main beam", beam="main_beam", plane="cross_beam.ref", keep="rest")
     _step(design, "extend", "Extend cross beam", beam="cross_beam", plane="main_beam.opp")
@@ -73,7 +59,7 @@ def l_butt():
 
 
 def l_miter():
-    design = _design("LMiterJoint", "Both beams are cut on the plane halfway between them: a miter.", "L", _L_BEAMS)
+    design = _design("LMiterJoint", "Both beams are cut on the plane halfway between them: a miter.", "L")
     _step(design, "halfway", "Miter plane", name="miter_plane", a="main_beam.axis", b="cross_beam.axis")
     _step(design, "extend", "Extend main beam", beam="main_beam", plane="@miter_plane")
     _step(design, "extend", "Extend cross beam", beam="cross_beam", plane="@miter_plane")
@@ -83,7 +69,7 @@ def l_miter():
 
 
 def x_half_lap():
-    design = _design("XHalfLapJoint", "The beams cross, each with a lap half as deep as it is high, so they sit flush.", "X", _X_BEAMS)
+    design = _design("XHalfLapJoint", "The beams cross, each with a lap half as deep as it is high, so they sit flush.", "X")
     # In an X, each beam's reference side faces the other beam: the laps are cut from them
     _step(design, "lap", "Lap in main beam", beam="main_beam", side="ref", plane="cross_beam.back", width="cross_beam.side_width", depth="main_beam.side_depth / 2")
     _step(design, "lap", "Lap in cross beam", beam="cross_beam", side="ref", plane="main_beam.front", width="main_beam.side_width", depth="cross_beam.side_depth / 2")
@@ -91,7 +77,7 @@ def x_half_lap():
 
 
 def tenon_mortise():
-    design = _design("TenonMortiseJoint", "A tenon at the end of main_beam, into a mortise in cross_beam.", "T", _T_BEAMS)
+    design = _design("TenonMortiseJoint", "A tenon at the end of main_beam, into a mortise in cross_beam.", "T")
     _parameter(design, "tenon_length", "60", "How far the tenon goes into cross_beam")
     _step(design, "extend", "Extend main beam", beam="main_beam", plane="cross_beam.ref")
     _step(design, "cut", "Cut main beam", beam="main_beam", plane="cross_beam.ref", keep="rest")

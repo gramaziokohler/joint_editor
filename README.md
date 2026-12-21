@@ -123,9 +123,14 @@ the same joint's code to work on like any other Joint Module. Going back to
 **No-code** takes along the numbers you changed. Anything else you wrote has no
 step to go to, so you are asked whether to keep your code or drop your changes.
 A joint written by hand only has **Expert**.
-[ADR-0020](docs/adr/0020-the-timeline-is-a-file-that-generates-and-reads-back.md)
-and [ADR-0022](docs/adr/0022-no-code-and-expert-are-two-ways-into-one-file.md)
-have the details. From the terminal:
+
+The steps are kept at the end of the Python file. The beams you see are not:
+they are the joint's [Fixtures](#the-fixtures-under-the-view), and your own are
+in the `.fixture.json` beside it.
+[ADR-0020](docs/adr/0020-the-timeline-is-a-file-that-generates-and-reads-back.md),
+[ADR-0022](docs/adr/0022-no-code-and-expert-are-two-ways-into-one-file.md) and
+[ADR-0023](docs/adr/0023-a-timeline-s-beams-are-its-fixture-s.md) have the
+details. From the terminal:
 
 ```bash
 uv run joint-editor templates

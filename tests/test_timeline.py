@@ -18,6 +18,7 @@ from joint_editor.situation import situation
 from joint_editor.stock import fixtures_for
 from joint_editor.stock import stock_fixtures
 from joint_editor.timeline.codegen import generate
+from joint_editor.timeline.codegen import literal
 from joint_editor.timeline.design import new_step
 from joint_editor.timeline.edits import EditError
 from joint_editor.timeline.session import TimelineSession
@@ -114,6 +115,29 @@ def test_reformatting_is_not_a_hand_edit_but_a_comment_is():
 
     assert untouched(source.replace("\n\n\n", "\n\n"), design)
     assert not untouched(source + "# mine\n", design)
+
+
+def _with_drawn_beams(source, *beams):
+    """`source` as it was written before ADR-0023: with its beams, as (start, end), in its design."""
+    design = design_in(source)
+    for beam, (start, end) in zip(design["beams"], beams, strict=True):
+        beam.update(start=start, end=end, width=80, height=160, normal=[0, 0, 1])
+    return source[: source.index("JOINT_DESIGN = ")] + "JOINT_DESIGN = " + literal({**design, "version": 1}) + "\n"
+
+
+DRAWN_T = ([0, 900, 0], [0, 0, 0]), ([-600, 0, 0], [600, 0, 0])
+
+
+def test_the_beams_are_not_in_the_file_and_one_that_has_them_still_is_a_timeline():
+    source = _source()
+    assert design_in(source)["beams"] == [{"faces": "cross_beam"}, {"faces": "main_beam"}]
+
+    older = _with_drawn_beams(source, *DRAWN_T)
+    design = design_in(older)
+    assert design["beams"][0]["start"] == [0, 900, 0]
+    assert untouched(older, design)
+    assert not untouched(older.replace("def add_features", "def add_feature"), design)
+    assert generate(design).source == source
 
 
 def test_a_new_joint_on_the_timeline_is_one_untouched_file(tmp_path, capsys):
@@ -505,16 +529,84 @@ def test_an_action_the_design_does_not_allow_says_why(editor):
 
 
 def test_a_joint_of_three_beams_is_drawn_on_its_own(editor):
-    # No topology of three beams has a Stock Fixture: the beams it was drawn with are the one it has.
+    # No topology of three beams has a Stock Fixture: it gets those of two, and a mirror of the first beam.
     editor.run()
     editor.act("add_beam")
 
-    state = editor.until(lambda state: [one["name"] for one in state["fixtures"]["list"]] == ["As drawn"])
+    state = editor.until(lambda state: state["design"] and len(state["design"]["roles"]) == 3 and _checked(state))
 
-    assert len(state["design"]["roles"]) == 3
+    assert [one["status"] for one in state["fixtures"]["list"]] == ["ok"] * 5
     assert editor.run()["pushed"]
     assert editor.state["mode"] == "timeline"
+    assert _third_beam(editor) == ([500, 0, 0], [500, -600, 0])
+    assert not (editor.folder / "joint.fixture.json").exists()
+
+    # Code of its own does not take the third beam away.
+    editor.source += "# mine\n"
+    assert editor.run()["pushed"]
+    assert editor.state["mode"] == "locked"
     assert len(editor.bridge._viewport.pushed[-1].beams) == 3
+
+
+def _third_beam(editor):
+    line = editor.bridge._current.beams[2].centerline
+    return list(line.start), list(line.end)
+
+
+def test_a_beam_added_goes_into_the_modules_own_fixtures_and_undo_brings_a_removed_one_back(editor):
+    path = editor.folder / "joint.fixture.json"
+    fixture_file.add_fixture(path, "Roof", stock_fixtures("TOPO_T")[0].fixture.beams)
+
+    def own():
+        return fixture_file.own_fixtures(path)[0].fixture.beams
+
+    editor.run()
+    editor.act("add_beam")
+    assert len(own()) == 3
+    fixture_file.set_beams(path, "Roof", (*own()[:2], own()[0]))
+    placed = own()
+
+    editor.act("remove_beam", index=1)
+    assert own() == (placed[0], placed[2])
+    editor.act("undo")
+    assert own() == placed
+    editor.act("undo")
+    assert own() == placed[:2]
+
+
+def test_the_beams_of_an_older_file_move_to_its_fixture_file_with_the_first_edit(editor):
+    path = editor.folder / "joint.fixture.json"
+    editor.source = _with_drawn_beams(editor.source, *DRAWN_T)
+    editor.run()
+    assert editor.state["mode"] == "timeline"
+    editor.act("fixture", id="stock:As drawn")
+    assert not path.exists()
+
+    editor.act("add_step", kind="plane")
+
+    assert design_in(editor.source)["beams"] == [{"faces": "cross_beam"}, {"faces": "main_beam"}]
+    (drawn,) = fixture_file.own_fixtures(path)
+    assert [(list(b.centerline.start), list(b.centerline.end)) for b in drawn.fixture.beams] == [*DRAWN_T]
+    assert editor.run()["pushed"]
+    assert editor.state["fixtures"]["chosen"] == "own:As drawn"
+
+    # Undone in the editor, the text has them again: they are the same ones, not two more.
+    editor.source = _with_drawn_beams(editor.source, *DRAWN_T)
+    editor.run()
+    assert [one["name"] for one in editor.state["fixtures"]["list"]].count("As drawn") == 1
+    editor.act("add_step", kind="plane")
+    assert len(fixture_file.own_fixtures(path)) == 1
+
+
+def test_an_older_file_of_three_beams_is_drawn_on_them(editor):
+    editor.run()
+    editor.act("add_beam")
+    third = ([0, 0, 0], [0, -700, 300])
+    editor.source = _with_drawn_beams(editor.source, *DRAWN_T, third)
+
+    assert editor.run()["pushed"]
+    assert editor.state["fixtures"]["chosen"] == "stock:As drawn"
+    assert _third_beam(editor) == third
 
 
 def test_expert_mode_is_the_codes_and_its_numbers_come_back(editor):

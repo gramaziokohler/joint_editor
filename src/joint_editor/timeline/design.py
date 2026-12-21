@@ -1,4 +1,4 @@
-"""A joint's design: its setup, test beams, parameters and timeline of steps.
+"""A joint's design: its setup, parameters and timeline of steps. The beams it is tried on are the Fixture's (ADR-0023).
 
 A design is plain data (``to_data``/``from_data``): it is what the designer edits, what the
 generated file embeds, and what reopens it. `check` says which parameters and steps can be
@@ -36,7 +36,7 @@ from joint_editor.timeline.expressions import ExpressionError
 from joint_editor.timeline.expressions import is_identifier
 
 #: The design format's version, kept in every file
-VERSION = 1
+VERSION = 2
 
 #: The topologies a design can be made for: key -> (label, compas_timber name, beams: (min, max))
 TOPOLOGIES = {
@@ -59,11 +59,7 @@ def default_design() -> dict:
         "description": "",
         "topology": "T",
         "roles": ["main_beam", "cross_beam"],
-        "beams": [
-            # main_beam: its end meets the side of cross_beam
-            {"start": [0, 900, 0], "end": [0, 0, 0], "width": 80, "height": 160, "normal": [0, 0, 1], "faces": "cross_beam"},
-            {"start": [-600, 0, 0], "end": [600, 0, 0], "width": 100, "height": 200, "normal": [0, 0, 1], "faces": "main_beam"},
-        ],
+        "beams": [{"faces": "cross_beam"}, {"faces": "main_beam"}],
         "parameters": [],
         "steps": [],
         "marker": None,
@@ -77,17 +73,12 @@ def default_faces(roles, index):
 
 
 def new_beam(design) -> tuple:
-    """A beam to add to `design`: ``(role, spec)``. It mirrors the first beam through its end
-    at the joint, as another beam meeting the joint from the other side."""
+    """A beam to add to `design`: ``(role, spec)``."""
     roles = design["roles"]
     count = len(roles) + 1
     while f"beam_{count}" in roles:
         count += 1
-    first = design["beams"][0]
-    start, end = first["start"], first["end"]
-    mirrored = [2 * e - s for s, e in zip(start, end)]
-    spec = {"start": mirrored, "end": list(end), "width": first["width"], "height": first["height"], "normal": list(first["normal"]), "faces": roles[1]}
-    return f"beam_{count}", spec
+    return f"beam_{count}", {"faces": roles[1]}
 
 
 def new_step(kind: str, design: dict, position=None, beam=None) -> dict:

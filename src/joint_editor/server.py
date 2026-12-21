@@ -151,13 +151,16 @@ from joint_editor.result import DRAWABLE_TYPES
 from joint_editor.result import DebugMark
 from joint_editor.situation import arrange
 from joint_editor.situation import situation
+from joint_editor.situation import with_beams
 from joint_editor.stock import FixtureChoice
 from joint_editor.stock import choose_fixture
 from joint_editor.stock import fixtures_for
+from joint_editor.stock import stock_fixtures
+from joint_editor.timeline.edits import WITH_TWO_BEAMS
 from joint_editor.timeline.edits import EditError
+from joint_editor.timeline.session import TIMELINE
 from joint_editor.timeline.session import TimelineSession
 from joint_editor.timeline.session import handles
-from joint_editor.timeline.templates import TEMPLATES
 from joint_editor.ui import REF_SIDES
 from joint_editor.ui import EditorPanel
 from joint_editor.viewport import DEFAULT_HOST
@@ -189,23 +192,30 @@ def _with_newlines(source: str) -> str:
     return source.replace("\r\n", "\n")
 
 
-def _drawn_beams(design: dict) -> NamedFixture | None:
-    """The beams a design carries, when they are its own and not just what its template came with.
-
-    Joint Designer files hold the beams they were drawn on, and a joint of
-    three beams or more has no Stock Fixture: this is the only one it has.
-    """
-
-    def beams(of: dict) -> list:
-        return [(beam["start"], beam["end"], beam["width"], beam["height"]) for beam in of["beams"]]
-
-    if any(beams(design) == beams(make()) for _, _, make in TEMPLATES.values()):
+def _drawn_beams(design: dict, fixtures: tuple[NamedFixture, ...]) -> NamedFixture | None:
+    """The beams in a design from before they were the Fixture's (ADR-0023); none if an own Fixture has them."""
+    if not all("start" in beam for beam in design["beams"]):
         return None
-    specs = [
+    beams = tuple(
         BeamSpec.from_dict({**beam, "centerline": [beam["start"], beam["end"]], "z_vector": beam.get("normal")})
         for beam in design["beams"]
-    ]
-    return NamedFixture("As drawn", Fixture(beams=tuple(specs)))
+    )
+    if any(named.own and named.fixture.beams == beams for named in fixtures):
+        return None
+    return NamedFixture("As drawn", Fixture(beams=beams))
+
+
+def _for_roles(named: NamedFixture, roles: list[str]) -> NamedFixture:
+    """`named` with a beam for each of a timeline's roles: by Role Binding where it has any, in order otherwise."""
+    fixture = named.fixture
+    return replace(
+        named,
+        fixture=replace(
+            fixture,
+            beams=with_beams(fixture.beams, len(roles)),
+            role_bindings={role: fixture.role_bindings.get(role, index) for index, role in enumerate(roles)},
+        ),
+    )
 
 
 def _diagnostic_dict(message: str, severity: str, line: int | None = None) -> dict:
@@ -404,6 +414,8 @@ class Bridge:
         # The open module's timeline, if it has one (ADR-0020), and what it last came to.
         self._timeline = TimelineSession()
         self._view: TimelineView | None = None
+        # The last beam each role had in each of a module's own Fixtures, for when Undo brings one back.
+        self._beams_held: dict[tuple[str, str], dict[str, BeamSpec]] = {}
         # What each thing drawn for the timeline is called by its steps, by guid.
         self._refs: dict[str, str] = {}
         self._hid_ref_sides = False
@@ -682,17 +694,25 @@ class Bridge:
         choice = choose_fixture(source, fixture_path, fallback=last)
         if choice is last:
             return choice  # mid-keystroke: nothing about it can be read, and nothing has changed
+        wanted = self._chosen.get(module_path)
         offered = fixtures_for(source, fixture_path)
         design = self._timeline.design
-        drawn = None if design is None else _drawn_beams(design)
+        drawn = None if design is None else _drawn_beams(design, offered)
         if drawn is not None:
             offered = (*offered, drawn)
+        if design is not None and (self._timeline.mode == TIMELINE or not offered):
+            # Three beams or more have no Stock Fixture: two that do, and the rest made up.
+            pair = f"TOPO_{WITH_TWO_BEAMS.get(design['topology'], 'T')}"
+            offered = tuple(_for_roles(one, design["roles"]) for one in offered or stock_fixtures(pair))
         self._fixtures = offered
         if not offered:
             return choice
-        named = next((one for one in offered if one.id == self._chosen.get(module_path)), offered[0])
-        self._chosen[module_path] = named.id
-        where = Path(fixture_path).name if named.own else "stock" if drawn is not named else "timeline"
+        named = next((one for one in offered if one.id == wanted), offered[0])
+        if self._chosen.get(module_path) == wanted:  # and not another one, picked while this read the file
+            self._chosen[module_path] = named.id
+        where = Path(fixture_path).name if named.own else "stock"
+        if drawn is not None and named.id == drawn.id:
+            where = "timeline"
         unnamed = named.own and named.name == fixture_file.UNNAMED
         return FixtureChoice(named.fixture, where if unnamed else f"{where} \u00b7 {named.name}")
 
@@ -805,18 +825,29 @@ class Bridge:
         text first, because the next action cannot wait for the editor to
         send it back.
         """
-        if self._source is None or self._module_path is None:
+        if self._source is None or self._module_path is None or self._fixture_path is None:
             return
         # A Knob writes to the source here before the editor sends it back.
         self._timeline.follow(self._module_path, self._source)
-        was_active = self._timeline.active
+        was_active, before = self._timeline.active, self._timeline.design
+        drawn = None
+        if before is not None and "start" in before["beams"][0]:
+            drawn = _drawn_beams(before, fixture_file.own_fixtures(self._fixture_path))
         after = self._timeline.edit(action, data)
         if action == "expert":
             self._wire.send({"event": "show_code", "path": self._module_path})
         if after is not None and after != self._source:
+            if drawn is not None:
+                # The text about to be written no longer has them.
+                was_chosen = self._chosen.get(self._module_path) == drawn.id
+                name = fixture_file.add_fixture(self._fixture_path, drawn.name, drawn.fixture.beams)
+                if was_chosen:
+                    self._chosen[self._module_path] = f"own:{name}"
             self._wire.send({"event": "rewrite", "path": self._module_path, "source": after})
             self._source = after
             self._timeline.follow(self._module_path, after)
+            if before is not None and self._timeline.design is not None:
+                self._fit_fixtures(self._fixture_path, before["roles"], self._timeline.design["roles"])
         elif self._timeline.active == was_active:
             self._send_timeline()
             return
@@ -825,6 +856,18 @@ class Bridge:
             self._refresh_cursor()
         self._highlight_step()
         self._knob_runs.submit(self._source)
+
+    def _fit_fixtures(self, path: str, before: list[str], after: list[str]) -> None:
+        """Give the module's own Fixtures a beam for each role, once a beam was added to the joint or removed."""
+        if len(before) == len(after):
+            return
+        for named in fixture_file.own_fixtures(path):
+            if named.fixture.role_bindings:
+                continue  # it says itself which beam is whose
+            held = self._beams_held.setdefault((path, named.name), {})
+            held.update(zip(before, named.fixture.beams, strict=False))
+            kept = tuple(held[role] for role in after if role in held)
+            fixture_file.set_beams(path, named.name, with_beams(kept, len(after)))
 
     def _choose_beam(self, guid: str | None) -> None:
         """Take the beam clicked in the view as the one new steps are for; without a guid, none."""

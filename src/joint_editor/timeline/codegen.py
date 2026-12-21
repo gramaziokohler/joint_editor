@@ -999,7 +999,9 @@ class _Generator:
         w()
         w()
         w("# The design this file was generated from: the Joint Editor shows it as a timeline.")
-        w("JOINT_DESIGN = " + literal(self.design))
+        # A design from before ADR-0023 has the beams' geometry too, which is the Fixture's to say.
+        beams = [{"faces": beam["faces"]} for beam in self.design["beams"]]
+        w("JOINT_DESIGN = " + literal({**self.design, "beams": beams}))
 
 
 def _default_description(roles):

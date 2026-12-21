@@ -117,3 +117,14 @@ def arrange(beams: tuple[BeamSpec, ...], *, angle: float, slope: float) -> tuple
         z_vector=Vector(*[round(value, 6) for value in upright]),
     )
     return (turned, *beams[1:])
+
+
+def with_beams(beams: tuple[BeamSpec, ...], count: int) -> tuple[BeamSpec, ...]:
+    """`beams`, made up to `count` with mirrors of the first one, meeting the joint from the other side."""
+    if len(beams) >= count:
+        return beams
+    first = beams[0]
+    pivot = _meeting_point(first.centerline, beams[:2][-1].centerline)
+    start, end = (Point(*[2 * p - e for p, e in zip(pivot, point, strict=True)]) for point in first.centerline)
+    mirrored = replace(first, centerline=Line(start, end))
+    return (*beams, *[mirrored] * (count - len(beams)))

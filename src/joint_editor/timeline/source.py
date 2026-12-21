@@ -65,12 +65,13 @@ def _is_number(node: ast.AST) -> bool:
 def _program(source: str, *, former: bool, numbers: bool = True) -> tuple[str, list[str]]:
     """What `source` says, formatting aside: its tree, and its comments, which a tree leaves out.
 
+    Not its design: that is what `source` is compared with, and an older file's has more in it.
     Without `numbers`, whatever its numbers are.
 
     `former` leaves out what the Joint Designer worded differently: the
     header, and the comment over `JOINT_DESIGN`, the last there is.
     """
-    tree = ast.parse(source)
+    tree = _without_design(ast.parse(source))
     tokens = tokenize.generate_tokens(io.StringIO(source).readline)
     comments = [token.string for token in tokens if token.type == tokenize.COMMENT]
     if former:
@@ -128,14 +129,18 @@ def _differing(found: list[float], wanted: list[float]) -> list[int]:
     return [index for index, pair in enumerate(zip(found, wanted, strict=True)) if repr(pair[0]) != repr(pair[1])]
 
 
-def _code(source: str) -> tuple[str, list[float]]:
-    """What `source` runs, as its shape and the numbers in it: no docstrings, which repeat some, and no design."""
-    tree = ast.parse(source)
+def _without_design(tree: ast.Module) -> ast.Module:
     tree.body = [
         node
         for node in tree.body
         if not isinstance(node, ast.Assign) or getattr(node.targets[0], "id", None) != "JOINT_DESIGN"
     ]
+    return tree
+
+
+def _code(source: str) -> tuple[str, list[float]]:
+    """What `source` runs, as its shape and the numbers in it: no docstrings, which repeat some, and no design."""
+    tree = _without_design(ast.parse(source))
     for node in ast.walk(tree):
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef)) and ast.get_docstring(node) is not None:
             node.body = node.body[1:]

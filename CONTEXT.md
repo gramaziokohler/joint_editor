@@ -25,7 +25,7 @@ The mapping from a Fixture's beams to the named element parameters of the class 
 _Avoid_: beam order, assignment, argument mapping
 
 **Timeline**:
-The steps a Joint Module was generated from, kept in the module itself as `JOINT_DESIGN` and edited in the viewport instead of in the code. Open only while the code is still what those steps generate; **locked** once somebody has written in it, until they go back: with the numbers they changed, or without what they wrote (ADR-0020, ADR-0022).
+The steps a Joint Module was generated from, kept in the module itself as `JOINT_DESIGN` and edited in the viewport instead of in the code. The beams it is shown on are not in it: they are the **Fixture**'s, as for any other module (ADR-0023). Open only while the code is still what those steps generate; **locked** once somebody has written in it, until they go back: with the numbers they changed, or without what they wrote (ADR-0020, ADR-0022).
 _Avoid_: history, recipe, graph, wizard
 
 **No-code mode**, **Expert mode**:

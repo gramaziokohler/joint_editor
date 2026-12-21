@@ -19,6 +19,7 @@ from typing import Any
 from compas.geometry import Plane
 from compas.geometry import Point
 
+from joint_editor.situation import with_beams
 from joint_editor.timeline import display
 from joint_editor.timeline.catalogue import BEAM_POINTS
 from joint_editor.timeline.catalogue import CATEGORIES
@@ -83,12 +84,12 @@ def on_fixture(design: dict, fixture: Fixture) -> dict:
 
     By Role Binding where the Fixture has any, in order otherwise - the same
     beam for each role as the module's Run uses (`params.guess_role_bindings`).
+    A beam added since that Run is not in `fixture` yet.
     """
     design = copy.deepcopy(design)
-    if len(fixture.beams) < len(design["roles"]):
-        return design
+    beams = with_beams(fixture.beams, len(design["roles"]))
     for index, (role, beam) in enumerate(zip(design["roles"], design["beams"], strict=True)):
-        spec = fixture.beams[fixture.role_bindings.get(role, index)]
+        spec = beams[fixture.role_bindings.get(role, index)]
         beam.update(
             start=list(spec.centerline.start),
             end=list(spec.centerline.end),
