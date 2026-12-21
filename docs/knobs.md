@@ -15,17 +15,17 @@ turned. That half is [probes.md](probes.md).
 ```python
 DEPTH = 12.0            # a Knob from 0 to 24, derived: 100% either side
 SPACING = 20            # an int Knob, and it stays an int
-ANGLE = 35.0            # 0..90 step 5
-TAPER = 4.0             # range: 0..12
+ANGLE = 35.0            # [0..90]
+TAPER = 4.0             # [0.0..12.0]
 ```
 
 Two rules decide the range, in this order:
 
-1. **The comment, if it declares one.** `# 0..40`, or `# range: 0..40 step 0.5`
-   — the `range:` prefix is optional, the step is optional, and the
-   declaration has to be the *whole* comment. A comment that merely contains
-   two numbers (`# see the drawing, 0..40 ish`) is prose, and is treated as
-   prose.
+1. **The comment, if it declares one.** `# [0..40]` — the syntax is Strata
+   Nova's ([ADR-0021](adr/0021-range-comments-use-strata-nova-s-syntax.md)),
+   and the declaration has to be the *whole* comment. A comment that merely
+   contains a range (`# see the drawing, [0..40] ish`) is prose, and is
+   treated as prose.
 2. **Otherwise, the value itself**: 100% either side, so the value you started
    from sits in the middle of its own slider. `12.0` gives `0..24`. Zero has
    no proportion, so it gets `-1..1`.
@@ -36,16 +36,33 @@ the thumb passed the middle. Typing a value outside the held range drops it and
 derives a new one. A *declared* range is re-read on every keystroke, so editing
 the comment moves the slider straight away.
 
-The step is the range divided by roughly 100, rounded down to a power of ten,
-and never below 1 for a variable that has to stay an int.
+A declared range steps by 1 for an int, and for a float by the most decimals
+written in the value or either bound: `t = 0.5  # [0.0..1.0]` steps by 0.1,
+`t = 0.25  # [0.0..1.0]` by 0.01. A derived range steps by the range divided by
+roughly 100, rounded down to a power of ten, and never below 1 for an int.
+Either way, every value a drag writes has the same number of decimals, so
+`12.00` does not become `30` and then `30.25` on the way through.
+
+A range comment the Knob cannot use is a warning on its line, in the Problems
+panel, and the slider falls back to a derived range:
+
+| | warning |
+|---|---|
+| `depth = 12.0  # [40..0]` | `[40..0] runs backwards: put the smaller number first.` |
+| `depth = 500.0  # [0..40]` | `500.0 is outside [0..40].` — the slider still uses the declared range, and the first drag writes a value inside it |
+| `depth = 12.0  # [0..]` | `Expected a range such as # [0..20] or # [0.0..1.0].` |
+| `depth = width * 2  # [0..40]` | `A range needs a number assigned on its line, …` |
+
+Only a comment that starts with `[` and contains `..` is checked, so a
+commented-out list (`# [1, 2, 3]`) is left alone.
 
 ## What stays an int
 
 `SPACING = 20` never becomes `SPACING = 20.3`, and `ANGLE = 35.0` never becomes
 `ANGLE = 35`: the literal's own type is preserved, because changing it behind
 the developer's back is a change to the code's meaning and not to its value.
-The one way to ask an int to become fractional is to say so — `# 0..60 step
-0.5` — which is explicit enough to be what was meant.
+The one way to ask an int to become fractional is to say so — `# [0.0..60.0]`,
+a decimal point in the range — which is explicit enough to be what was meant.
 
 ## What gets a Knob
 
@@ -134,8 +151,17 @@ Three things worth knowing about that path:
   holds while it runs (panel.md) — a joint that hangs at some value would
   otherwise freeze the whole panel for the length of the leash.
 - **The edit is an ordinary edit.** It lands in the undo stack, dirties the
-  buffer, and schedules a Run like any keystroke — one redundant Run per drag,
-  300 ms after you let go.
+  buffer, and schedules a Run like any keystroke — one or two redundant Runs
+  per drag, after you let go.
+- **A drag is one undo step.** Ticks less than 500 ms apart join the step the
+  first one opened, and the step is closed 500 ms after the last, by
+  rewriting that tick's text over itself (VS Code places an undo stop only
+  alongside an edit). Holding the slider still for longer than that splits
+  the drag in two. A module that is not visible in an editor gets one undo
+  entry per tick, as there is no editor to place undo stops in.
+- **Columns cross the wire in UTF-16 code units**, which is how VS Code
+  counts them; Python counts characters, and the two differ by one for every
+  emoji before the value on its line.
 
 ## Debugging it
 
@@ -160,8 +186,6 @@ every Run, including the ones a drag caused.
 
 ## Known gaps
 
-- **One undo entry per tick of a drag** (ADR-0013). ⌘Z walks back through a
-  Sweep rather than jumping to where it began.
 - **A Knob is found by line**, so two assignments on one line are resolved by
   taking the first one that has a control at all.
 - **Nothing marks a Knob in the editor.** The slider appears in the viewport,
@@ -170,6 +194,5 @@ every Run, including the ones a drag caused.
 - **The range heuristic is a guess.** `0..2×` is wrong for anything whose
   useful range is not near its current value — an angle at 5°, a count at 1.
   The comment is the fix, and there is no diagnostic pointing you at it.
-- **A declared range that is nonsense is ignored silently** — `# 40..0` logs a
-  warning Python-side and falls back to a derived range, rather than telling
-  the developer in the editor where they wrote it.
+- **No step of its own.** `# [0..90]` cannot say "in fives"; Strata Nova's
+  syntax has no step, and this follows it.

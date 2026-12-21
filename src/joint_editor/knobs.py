@@ -18,25 +18,26 @@ bridge is what wires this to a cursor, a panel and a buffer.
 
 Two rules decide a Knob's range, in this order:
 
-1. The variable says so, in a trailing comment: `depth = 12.0  # 0..40`,
-   optionally `# range: 0..40 step 0.5`. Whatever the value does, the range
-   stays where the source put it.
+1. The variable says so, in a trailing comment: `depth = 12.0  # [0..40]`.
+   Whatever the value does, the range stays where the source put it. The
+   syntax is Strata Nova's (ADR-0021), and a range comment that cannot be
+   one is reported rather than ignored (`range_diagnostics`).
 2. Otherwise it is derived from the value itself, 100% either side, so the
    value you started from sits in the middle of the span. A derived range is
    *held* for as long as the cursor stays on that variable (`find_knob`'s
    `previous`), because a range recomputed from the value it is currently
    producing would slide out from under the thumb dragging it.
 
-Column offsets in here are character offsets into a line, not the byte
-offsets `ast` reports - see `_char_offset`. They cross the wire to VS Code,
-which counts characters too.
+A `Knob`'s columns are Python string offsets into its line, not the byte
+offsets `ast` reports - see `_char_offset`. An `Edit`'s are UTF-16 code
+units, because that is what VS Code counts, and the two differ on a line
+with an emoji before the value.
 """
 
 from __future__ import annotations
 
 import ast
 import io
-import logging
 import math
 import re
 import tokenize
@@ -54,8 +55,6 @@ if TYPE_CHECKING:
 
     from joint_editor.panel import Element
 
-logger = logging.getLogger(__name__)
-
 # A value that declares no range gets one this many times itself either
 # side, which puts the value in the middle of its own slider.
 DERIVED_REACH = 1.0
@@ -68,15 +67,13 @@ ZERO_REACH = 1.0
 # A hint to the renderer rather than a grid anything enforces (`Slider`).
 STEPS = 100
 
-# `depth = 12.0  # 0..40`, `# range: 0..40 step 0.5`. The range has to be the
-# entire comment: a prose comment that happens to contain two numbers is a
-# comment, not a declaration.
-_RANGE = re.compile(
-    r"""^(?:range:\s*)?
-        (?P<min>[-+]?\d+(?:\.\d+)?)\s*\.\.\s*(?P<max>[-+]?\d+(?:\.\d+)?)
-        (?:\s+step\s+(?P<step>[-+]?\d+(?:\.\d+)?))?$""",
-    re.VERBOSE | re.IGNORECASE,
-)
+# `depth = 12.0  # [0..40]`, Strata Nova's syntax (ADR-0021). The range has to
+# be the entire comment: a prose comment that happens to contain two numbers
+# is a comment, not a declaration.
+_RANGE = re.compile(r"\[\s*(?P<min>-?\d+(?:\.\d+)?)\s*\.\.\s*(?P<max>-?\d+(?:\.\d+)?)\s*\]")
+
+# The most decimals a declared range writes back, as in Strata Nova.
+MAX_DECIMALS = 6
 
 
 # The augmented assignments whose right-hand side is worth dragging, and how
@@ -109,11 +106,12 @@ class Control(ABC):
 
     @classmethod
     @abstractmethod
-    def claim(cls, value: Any, comment: str | None) -> Control | None:
+    def claim(cls, value: Any, comment: str | None, written: str | None = None) -> Control | None:
         """Build this kind's control for `value`, or None if it isn't its kind.
 
         `comment` is the trailing comment on the variable's line, `#` and
-        all, for a kind whose shape the source can declare.
+        all, for a kind whose shape the source can declare. `written` is the
+        literal as the source spells it, when there is a source.
         """
 
     @abstractmethod
@@ -148,19 +146,26 @@ class Control(ABC):
 class NumberControl(Control):
     """A number, dragged on a `Slider`.
 
-    `integral` is what keeps `spacing = 20` from becoming `spacing = 20.3`:
-    a variable written as an int stays an int, unless a declared step says
-    fractions are wanted, in which case they were asked for explicitly.
+    `decimals` is how many every value is written back with, fixed for the
+    life of the control so a drag never changes how the literal is spelled.
+    Zero is what keeps `spacing = 20` from becoming `spacing = 20.3`: a
+    variable written as an int stays an int, unless its declared range has
+    a decimal point, in which case fractions were asked for explicitly.
     """
 
     minimum: float
     maximum: float
     step: float
-    integral: bool
+    decimals: int
     declared: bool
 
+    @property
+    def integral(self) -> bool:
+        """Whether every value this control writes is an int."""
+        return self.decimals == 0
+
     @classmethod
-    def claim(cls, value: Any, comment: str | None) -> NumberControl | None:
+    def claim(cls, value: Any, comment: str | None, written: str | None = None) -> NumberControl | None:
         """Build a slider's range for `value`, or None if it is not a number."""
         # `bool` is an `int` in Python and is emphatically not a number to
         # drag; it wants a `Toggle`, which is a kind this registry doesn't
@@ -172,16 +177,21 @@ class NumberControl(Control):
         stated = _declared_range(comment)
         if stated is None:
             low, high = _derived_range(float(value))
-            return cls(low, high, _step_for(high - low, integral=integral), integral, declared=False)
-
-        low, high, step = stated
-        if step is None:
             step = _step_for(high - low, integral=integral)
-        else:
-            # A fractional step on an int variable is the one way to ask for
-            # a value that stops being an int.
-            integral = integral and float(step).is_integer()
-        return cls(low, high, step, integral, declared=True)
+            # As many decimals as the step can distinguish, and never zero of
+            # them: `angle = 35.0` written back as `35` would silently change
+            # the variable's type on the way past.
+            decimals = 0 if integral else max(1, -math.floor(math.log10(step)))
+            return cls(low, high, step, decimals, declared=False)
+
+        # Strata Nova's rule: a point anywhere in the value or the bounds makes
+        # it a float, and the most decimals written there is its step.
+        low_text, high_text = stated
+        texts = (written or repr(value), low_text, high_text)
+        if integral and not any("." in text for text in texts):
+            return cls(float(low_text), float(high_text), 1.0, 0, declared=True)
+        decimals = min(MAX_DECIMALS, max(1, *(_decimals(text) for text in texts)))
+        return cls(float(low_text), float(high_text), 10.0**-decimals, decimals, declared=True)
 
     def element(self, id: str, label: str, value: Any, on_change: Callable[[Any], None]) -> Element:
         """Build the `Slider` that drives this number."""
@@ -199,13 +209,7 @@ class NumberControl(Control):
     def literal(self, value: Any) -> str:
         """Render `value`, clamped to the slider's range, as source text."""
         value = min(self.maximum, max(self.minimum, float(value)))
-        if self.integral:
-            return str(round(value))
-        # As many decimals as the step can distinguish, and never zero of
-        # them: `angle = 35.0` written back as `35` would silently change
-        # the variable's type on the way past.
-        decimals = max(1, -math.floor(math.log10(self.step))) if self.step > 0 else 2
-        return f"{value:.{decimals}f}"
+        return f"{value:.{self.decimals}f}" if self.decimals else str(round(value))
 
     def fits(self, value: Any) -> bool:
         """Whether `value` is a number this slider's range already covers."""
@@ -221,8 +225,8 @@ CONTROLS: tuple[type[Control], ...] = (NumberControl,)
 class Edit:
     """One replacement in the Joint Module's buffer: the literal a Knob just rewrote.
 
-    `line` is 1-based like a `Diagnostic`'s; `start` and `end` are character
-    offsets into that line.
+    `line` is 1-based like a `Diagnostic`'s; `start` and `end` are UTF-16
+    code unit offsets into that line, which is how VS Code counts columns.
     """
 
     line: int
@@ -310,21 +314,15 @@ def find_knob(source: str, line: int, previous: Knob | None = None) -> Knob | No
             # nothing a control could write back.
             continue
 
-        control = _claim(value, _comment_on(source, node.lineno))
+        text = _lines(source)[node.lineno - 1]
+        start = _char_offset(text, node.col_offset)
+        end = _char_offset(text, node.end_col_offset or node.col_offset)
+        control = _claim(value, _comment_on(source, node.lineno), text[start:end])
         if control is None:
             continue
 
-        text = _lines(source)[node.lineno - 1]
         return _hold(
-            Knob(
-                name=name,
-                label=label,
-                line=node.lineno,
-                start=_char_offset(text, node.col_offset),
-                end=_char_offset(text, node.end_col_offset or node.col_offset),
-                value=value,
-                control=control,
-            ),
+            Knob(name=name, label=label, line=node.lineno, start=start, end=end, value=value, control=control),
             previous,
         )
     return None
@@ -348,7 +346,47 @@ def turn(source: str, knob: Knob, value: Any) -> tuple[str, Edit]:
 
     literal = knob.control.literal(value)
     lines[knob.line - 1] = text[: knob.start] + literal + text[knob.end :]
-    return "\n".join(lines), Edit(line=knob.line, start=knob.start, end=knob.end, text=literal)
+    edit = Edit(line=knob.line, start=_utf16(text[: knob.start]), end=_utf16(text[: knob.end]), text=literal)
+    return "\n".join(lines), edit
+
+
+def range_diagnostics(source: str) -> list[tuple[int, str]]:
+    """What is wrong with each range comment in `source`, as (line, message).
+
+    A range comment is a trailing comment that starts with `[` and has `..`
+    in it: `# [0..40]`, and also the typos `# [40..0]` and `# [0..]`. Only
+    those are checked, so a commented-out list (`# [1, 2, 3]`) is left alone.
+    A range comment the Knob cannot use still leaves a working slider with a
+    derived range; these say why it is not the declared one. Source that
+    does not parse has a problem of its own and gets none of these.
+    """
+    try:
+        ast.parse(source)
+        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return []
+
+    problems = []
+    for token in tokens:
+        text = token.string.lstrip("#").strip()
+        if token.type != tokenize.COMMENT or not text.startswith("[") or ".." not in text:
+            continue
+        line = token.start[0]
+        matched = _RANGE.fullmatch(text)
+        if matched is None:
+            problems.append((line, "Expected a range such as # [0..20] or # [0.0..1.0]."))
+            continue
+        low_text, high_text = matched.group("min"), matched.group("max")
+        if not float(high_text) > float(low_text):
+            problems.append((line, f"[{low_text}..{high_text}] runs backwards: put the smaller number first."))
+            continue
+        knob = find_knob(source, line)
+        if knob is None or knob.line != line or not knob.control.declared:
+            problems.append((line, "A range needs a number assigned on its line, such as depth = 12.0  # [0..40]."))
+        elif not float(low_text) <= knob.value <= float(high_text):
+            written = _lines(source)[line - 1][knob.start : knob.end]
+            problems.append((line, f"{written} is outside [{low_text}..{high_text}]."))
+    return problems
 
 
 # ---- finding the assignment ---------------------------------------------------------------------
@@ -436,9 +474,9 @@ def assignments_at(tree: ast.AST, line: int) -> list[Assignment]:
     return [assignment for _, _, assignment in sorted(found, key=lambda f: f[:2])]
 
 
-def _claim(value: Any, comment: str | None) -> Control | None:
+def _claim(value: Any, comment: str | None, written: str) -> Control | None:
     for control in CONTROLS:
-        claimed = control.claim(value, comment)
+        claimed = control.claim(value, comment, written)
         if claimed is not None:
             return claimed
     return None
@@ -482,29 +520,25 @@ def _step_for(span: float, *, integral: bool) -> float:
     return float(max(1, round(step))) if integral else step
 
 
-def _declared_range(comment: str | None) -> tuple[float, float, float | None] | None:
-    """The range a trailing comment declares, or None if it declares none.
+def _declared_range(comment: str | None) -> tuple[str, str] | None:
+    """The bounds a trailing comment declares, as written, or None if it declares none.
 
-    A comment that looks like a range but cannot be one - `# 40..0` - is
-    logged and ignored rather than raising: it is a typo in the developer's
-    own file, and the fallback is a working slider rather than no slider.
+    A comment that looks like a range but cannot be one - `# [40..0]` - is
+    no range here: the fallback is a working slider, and `range_diagnostics`
+    is what tells the developer about the typo.
     """
     if comment is None:
         return None
-    matched = _RANGE.match(comment.lstrip("#").strip())
-    if matched is None:
+    matched = _RANGE.fullmatch(comment.lstrip("#").strip())
+    if matched is None or not float(matched.group("max")) > float(matched.group("min")):
         return None
+    return matched.group("min"), matched.group("max")
 
-    low, high = float(matched.group("min")), float(matched.group("max"))
-    if not high > low:
-        logger.warning("ignoring declared range %r: it needs max > min", comment.strip())
-        return None
 
-    step = float(matched.group("step")) if matched.group("step") else None
-    if step is not None and step <= 0:
-        logger.warning("ignoring declared step in %r: it needs to be positive", comment.strip())
-        step = None
-    return low, high, step
+def _decimals(number: str) -> int:
+    """How many decimals `number` is written with: `0.25` has 2, `12` and `1e3` none."""
+    fraction = number.partition(".")[2]
+    return len(fraction) - len(fraction.lstrip("0123456789"))
 
 
 # ---- source text ----------------------------------------------------------------------------------
@@ -524,15 +558,25 @@ def _lines(source: str) -> list[str]:
 def _char_offset(line: str, byte_offset: int) -> int:
     """Convert one of `ast`'s UTF-8 byte column offsets into a character offset.
 
-    `ast` counts UTF-8 bytes into the line; VS Code and `str` slicing both
-    count characters. The two are equal until a line contains
-    something non-ASCII before the value - a comment in German, a string
-    with an arrow in it - at which point every edit on that line lands a few
-    columns off.
+    `ast` counts UTF-8 bytes into the line; `str` slicing counts characters.
+    The two are equal until a line contains something non-ASCII before the
+    value - a comment in German, a string with an arrow in it - at which
+    point every edit on that line lands a few columns off. (VS Code counts
+    neither: see `_utf16`.)
     """
     if byte_offset <= 0:
         return 0
     return len(line.encode("utf-8")[:byte_offset].decode("utf-8", errors="ignore"))
+
+
+def _utf16(text: str) -> int:
+    """How many UTF-16 code units `text` is, which is how VS Code counts columns.
+
+    One per character, except a character beyond the Basic Multilingual Plane
+    - an emoji - which is two. A Python offset sent as is would land an edit
+    one column off for every such character before the value.
+    """
+    return len(text.encode("utf-16-le")) // 2
 
 
 def _comment_on(source: str, line: int) -> str | None:

@@ -20,7 +20,7 @@ Two pure functions, for the same reason everything in `knobs` is pure:
 
 The insertion is into the tree rather than into the text, and the difference
 matters twice. A trailing comment already owns the end of the line
-(`depth = 12.0  # 0..40` is a line knobs.py specifically expects), and a
+(`depth = 12.0  # [0..40]` is a line knobs.py specifically expects), and a
 statement spliced in as text shifts every line number after it - so the
 Run's diagnostics would point one line off from the buffer that produced
 them. Every original node keeps the position `ast` gave it here.

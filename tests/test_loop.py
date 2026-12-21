@@ -7,6 +7,7 @@ from joint_editor.loop import diagnostics_from_result
 from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import BeamResult
 from joint_editor.result import FeatureFailure
+from joint_editor.result import GeometryFailure
 from joint_editor.result import LoadFailure
 from joint_editor.result import RunResult
 from joint_editor.result import SyntaxFailure
@@ -78,6 +79,15 @@ def test_one_joining_failure_shared_by_several_beams_is_reported_once():
     assert diagnostics_from_result(result) == (Diagnostic(message="post, rafter: refused", severity="error", line=7),)
 
 
+def test_a_geometry_failure_is_an_error_on_its_line():
+    failure = GeometryFailure(message="AttributeError: boom", line=7)
+    result = RunResult(beams=(BeamResult(mesh=None, role="main_beam", live=False, errors=(failure,)),))
+
+    assert diagnostics_from_result(result) == (
+        Diagnostic(message="main_beam: AttributeError: boom", severity="error", line=7),
+    )
+
+
 def test_beam_error_falls_back_to_generic_label_when_role_is_unbound():
     result = _live_result(beams=(BeamResult(mesh=None, role=None, live=True, errors=(FeatureFailure("oops"),)),))
 
@@ -118,6 +128,16 @@ def test_the_first_failure_of_a_streak_does_not_push():
 
     assert push is False
     assert state == FuseState(failing_since=100.0)
+
+
+def test_a_run_whose_every_beam_is_stale_waits_on_the_fuse_and_one_live_beam_does_not():
+    live, stale = (BeamResult(mesh=None, role=None, live=value) for value in (True, False))
+
+    _, push = decide_push(FuseState(), RunResult(beams=(stale, stale)), now=100.0, fuse_seconds=1.0)
+    assert push is False
+
+    _, push = decide_push(FuseState(), RunResult(beams=(live, stale)), now=100.0, fuse_seconds=1.0)
+    assert push is True
 
 
 def test_a_failure_fixed_well_within_the_fuse_window_never_pushed():

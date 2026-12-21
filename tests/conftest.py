@@ -81,6 +81,11 @@ class MyTButtJoint(TButtJoint):
         self.main_beam.add_feature(BrokenFeature())
 """
 
+# The same, but raising something `compas_timber` does not swallow.
+CRASHING_FEATURE_SOURCE = FEATURE_FAILURE_SOURCE.replace(
+    'FeatureApplicationError(None, geometry, "synthetic failure for testing")', 'AttributeError("synthetic crash")'
+)
+
 
 # Shows one mark per beam in a loop (the per-beam-loop sequence case: same
 # label, several marks) plus a mark gated on `mill_depth`, which is 0/falsy

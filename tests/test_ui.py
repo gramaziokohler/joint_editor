@@ -256,9 +256,9 @@ def test_the_knob_is_replaced_when_its_range_changes_under_it():
     # Editing the comment is how a developer changes the range; the element
     # carries the range, so this one does have to be rebuilt.
     panel = EditorPanel()
-    _knob(panel, "depth = 12.0  # 0..40\n")
+    _knob(panel, "depth = 12.0  # [0..40]\n")
 
-    _knob(panel, "depth = 12.0  # 0..100\n")
+    _knob(panel, "depth = 12.0  # [0..100]\n")
 
     assert _element(panel, KNOB)["max"] == 100.0
 

@@ -13,6 +13,7 @@ from joint_editor.knobs import CONTROLS
 from joint_editor.knobs import Knob
 from joint_editor.knobs import NumberControl
 from joint_editor.knobs import find_knob
+from joint_editor.knobs import range_diagnostics
 from joint_editor.knobs import turn
 from joint_editor.panel import Readout
 
@@ -87,12 +88,12 @@ def test_an_annotated_attribute_is_a_knob():
 
 
 def test_turning_a_knob_on_an_attribute_rewrites_it_in_place():
-    source = "class J:\n    def __init__(self):\n        self.taper = 4.0  # 0..12\n"
+    source = "class J:\n    def __init__(self):\n        self.taper = 4.0  # [0.0..12.0]\n"
     knob = find_knob(source, 3)
 
     rewritten, edit = turn(source, knob, 9.5)
 
-    assert rewritten.splitlines()[2] == "        self.taper = 9.5  # 0..12"
+    assert rewritten.splitlines()[2] == "        self.taper = 9.5  # [0.0..12.0]"
     # Indented, so the span has to be found rather than assumed.
     assert (edit.line, edit.start, edit.end) == (3, 21, 24)
 
@@ -193,24 +194,28 @@ def test_zero_gets_room_either_side_because_it_has_no_proportion():
 
 
 def test_a_comment_declares_the_range():
-    control = _control("depth = 12.0  # 0..40\n", 1)
+    control = _control("depth = 12.0  # [0..40]\n", 1)
 
     assert (control.minimum, control.maximum) == (0.0, 40.0)
     assert control.declared is True
 
 
-def test_the_range_may_be_spelled_out():
-    control = _control("depth = 12.0  # range: 0..40\n", 1)
+def test_the_old_unbracketed_range_is_prose_now():
+    # ADR-0021: the bracket is the declaration.
+    assert _control("depth = 12.0  # 0..40\n", 1).declared is False
 
-    assert (control.minimum, control.maximum) == (0.0, 40.0)
+
+def test_a_declared_float_steps_by_its_most_precise_number():
+    assert _control("t = 0.5  # [0.0..1.0]\n", 1).step == pytest.approx(0.1)
+    assert _control("t = 0.25  # [0.0..1.0]\n", 1).step == pytest.approx(0.01)
 
 
-def test_a_declared_step_is_used_as_declared():
-    assert _control("angle = 35.0  # 0..90 step 5\n", 1).step == 5.0
+def test_a_declared_int_steps_by_one():
+    assert _control("count = 4  # [0..1000]\n", 1).step == 1.0
 
 
 def test_a_declared_range_may_be_negative():
-    control = _control("offset = -5.0  # -30..30\n", 1)
+    control = _control("offset = -5.0  # [-30..30]\n", 1)
 
     assert (control.minimum, control.maximum) == (-30.0, 30.0)
 
@@ -226,21 +231,21 @@ def test_a_comment_that_is_not_a_range_is_just_a_comment():
 def test_a_hash_inside_a_string_is_not_a_comment():
     # Tokenized rather than found with a regex, which is the difference
     # between a range and a string that reads like one.
-    control = _control('depth = 12.0; label = "#0..40"\n', 1)
+    control = _control('depth = 12.0; label = "# [0..40]"\n', 1)
 
     assert control.declared is False
 
 
 def test_a_backwards_range_is_ignored_rather_than_raising():
     # A typo in the developer's own file: the fallback is a working slider.
-    control = _control("depth = 12.0  # 40..0\n", 1)
+    control = _control("depth = 12.0  # [40..0]\n", 1)
 
     assert (control.minimum, control.maximum) == (0.0, 24.0)
 
 
 def test_a_value_outside_its_declared_range_still_gets_the_declared_one():
     # The `Slider` clamps, and the first drag writes a value back inside it.
-    control = _control("depth = 500.0  # 0..40\n", 1)
+    control = _control("depth = 500.0  # [0..40]\n", 1)
 
     assert (control.minimum, control.maximum) == (0.0, 40.0)
 
@@ -249,60 +254,80 @@ def test_a_value_outside_its_declared_range_still_gets_the_declared_one():
 
 
 def test_turning_a_knob_replaces_the_literal_and_nothing_else():
-    source = "width = 40.0\ndepth = 12.0  # 0..40\n"
+    source = "width = 40.0\ndepth = 12.0  # [0..40]\n"
     knob = find_knob(source, 2)
 
     rewritten, edit = turn(source, knob, 30.0)
 
-    assert rewritten == "width = 40.0\ndepth = 30.0  # 0..40\n"
+    assert rewritten == "width = 40.0\ndepth = 30.0  # [0..40]\n"
     assert (edit.line, edit.start, edit.end, edit.text) == (2, 8, 12, "30.0")
 
 
 def test_an_int_variable_stays_an_int():
     # `spacing = 20` becoming `spacing = 20.3` changes the variable's type
     # behind the developer's back.
-    source = "spacing = 20  # 0..60\n"
+    source = "spacing = 20  # [0..60]\n"
     knob = find_knob(source, 1)
 
     rewritten, _ = turn(source, knob, 30.4)
 
-    assert rewritten == "spacing = 30  # 0..60\n"
+    assert rewritten == "spacing = 30  # [0..60]\n"
 
 
 def test_a_float_variable_never_loses_its_point():
     # `angle = 35.0` written back as `35` is the same type change the other
     # way round.
-    source = "angle = 35.0  # 0..90 step 5\n"
+    source = "angle = 35.0  # [0..90]\n"
     knob = find_knob(source, 1)
 
     rewritten, _ = turn(source, knob, 30.0)
 
-    assert rewritten == "angle = 30.0  # 0..90 step 5\n"
+    assert rewritten == "angle = 30.0  # [0..90]\n"
 
 
-def test_a_fractional_step_is_how_an_int_is_asked_to_become_fractional():
-    source = "spacing = 20  # 0..60 step 0.5\n"
+def test_a_decimal_range_is_how_an_int_is_asked_to_become_fractional():
+    source = "spacing = 20  # [0.0..60.0]\n"
     knob = find_knob(source, 1)
 
     rewritten, _ = turn(source, knob, 30.5)
 
-    assert rewritten == "spacing = 30.5  # 0..60 step 0.5\n"
+    assert rewritten == "spacing = 30.5  # [0.0..60.0]\n"
 
 
-def test_a_value_is_written_with_as_many_decimals_as_its_step_can_reach():
-    source = "depth = 12.0  # 0..40 step 0.01\n"
+def test_a_value_is_written_with_as_many_decimals_as_its_range_was():
+    source = "depth = 12.00  # [0..40]\n"
     knob = find_knob(source, 1)
 
-    rewritten, _ = turn(source, knob, 12.345)
+    assert turn(source, knob, 12.345)[0] == "depth = 12.35  # [0..40]\n"
+    # Every tick of a drag, including one that lands on a round number.
+    assert turn(source, knob, 30.0)[0] == "depth = 30.00  # [0..40]\n"
 
-    assert rewritten == "depth = 12.35  # 0..40 step 0.01\n"
+
+def test_a_derived_float_keeps_its_decimals_through_a_drag():
+    source = "depth = 12.0\n"
+    knob = find_knob(source, 1)
+
+    assert turn(source, knob, 12.34)[0] == "depth = 12.3\n"
+    assert turn(source, knob, 20.0)[0] == "depth = 20.0\n"
 
 
 def test_a_value_beyond_the_range_is_written_at_the_range():
-    source = "depth = 12.0  # 0..40\n"
+    source = "depth = 12.0  # [0..40]\n"
     knob = find_knob(source, 1)
 
-    assert turn(source, knob, 500.0)[0] == "depth = 40.0  # 0..40\n"
+    assert turn(source, knob, 500.0)[0] == "depth = 40.0  # [0..40]\n"
+
+
+def test_an_edit_counts_columns_as_vs_code_does():
+    # An emoji is one Python character and two UTF-16 code units, and VS Code
+    # counts the latter. The Python rewrite and the VS Code edit must agree.
+    source = 'label = "\U0001f9f1"; depth = 12.0\n'
+    knob = find_knob(source, 1)
+
+    rewritten, edit = turn(source, knob, 20.0)
+
+    assert rewritten == 'label = "\U0001f9f1"; depth = 20.0\n'
+    assert (edit.start, edit.end) == (knob.start + 1, knob.end + 1)
 
 
 def test_windows_line_endings_survive_a_turn():
@@ -373,9 +398,9 @@ def test_moving_to_another_variable_gets_that_variable_s_own_range():
 def test_a_declared_range_is_re_read_rather_than_held():
     # Editing the comment is how a developer changes the range, so it has to
     # take effect on the next keystroke.
-    before = find_knob("depth = 12.0  # 0..40\n", 1)
+    before = find_knob("depth = 12.0  # [0..40]\n", 1)
 
-    after = find_knob("depth = 12.0  # 0..100\n", 1, previous=before)
+    after = find_knob("depth = 12.0  # [0..100]\n", 1, previous=before)
 
     assert after.control.maximum == 100.0
 
@@ -411,3 +436,37 @@ def test_a_control_refuses_an_element_it_did_not_build():
 
     with pytest.raises(TypeError):
         control.update(Readout("knob", "depth"), 6.0)
+
+
+# ---- what is wrong with a range comment ---------------------------------------------------------
+
+
+NOT_A_NUMBER = "A range needs a number assigned on its line, such as depth = 12.0  # [0..40]."
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("depth = 12.0  # [40..0]\n", "[40..0] runs backwards: put the smaller number first."),
+        ("depth = 500.0  # [0..40]\n", "500.0 is outside [0..40]."),
+        ("depth = 12.0  # [0..]\n", "Expected a range such as # [0..20] or # [0.0..1.0]."),
+        ("depth = width * 2  # [0..40]\n", NOT_A_NUMBER),
+        ("flag = True  # [0..1]\n", NOT_A_NUMBER),
+    ],
+)
+def test_a_range_comment_that_cannot_be_used_says_why(source, message):
+    assert range_diagnostics(source) == [(1, message)]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "depth = 12.0  # [0..40]\n",
+        "class J:\n    def __init__(self):\n        self.taper = 4.0  # [0.0..12.0]\n",
+        "depth = 12.0  # see the drawing, [0..40] ish\n",
+        "# [1, 2, 3]\n",
+        "depth = 12.0  # [0..40\n(",
+    ],
+)
+def test_a_good_range_prose_and_broken_source_say_nothing(source):
+    assert range_diagnostics(source) == []

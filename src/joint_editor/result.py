@@ -2,10 +2,11 @@
 
 Per ADR-0004, liveness is decided per beam, not per Run: `compas_timber` does
 not fail globally, so there is no global "last good" geometry to fall back
-to. Five outcomes exist (see `.run`); the two that produce no geometry at all
-set `RunResult.load_failure` and every beam is Stale with no mesh. The other
-three all leave beams Live, carrying whatever geometry they have plus any
-errors attached to them.
+to. The outcomes that produce no geometry at all set
+`RunResult.load_failure` and every beam is Stale with no mesh. A beam whose
+own geometry raised is Stale by itself, with a `GeometryFailure` attached.
+Everything else leaves beams Live, carrying whatever geometry they have plus
+any errors attached to them.
 """
 
 from __future__ import annotations
@@ -84,6 +85,17 @@ class FeatureFailure:
 
 
 @dataclass(frozen=True)
+class GeometryFailure:
+    """Computing one beam's geometry raised, so that beam alone is Stale.
+
+    `line` is where the error came out of the module, as for `LoadFailure`.
+    """
+
+    message: str
+    line: int | None = None
+
+
+@dataclass(frozen=True)
 class DebugMarkFailure:
     """A `debug.show()` call the viewport cannot draw.
 
@@ -99,7 +111,7 @@ class DebugMarkFailure:
     message: str
 
 
-BeamError = BeamJoiningFailure | FeatureFailure
+BeamError = BeamJoiningFailure | FeatureFailure | GeometryFailure
 
 
 @dataclass(frozen=True)

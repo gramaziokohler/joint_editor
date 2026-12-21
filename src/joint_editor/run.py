@@ -13,7 +13,8 @@ from a joint, and a feature that fails to apply, both leave their beams Live
 - `compas_timber` doesn't fail globally: `process_joinery()` collects
 `BeamJoiningError`s and continues, and `Beam.compute_elementgeometry()`
 swallows a failed feature's `FeatureApplicationError` and keeps the geometry
-as it stood before that cut. Worker death (issue 06) is a separate boundary,
+as it stood before that cut. Anything else raised while a beam's geometry is
+computed leaves that beam alone Stale. Worker death (issue 06) is a separate boundary,
 out of scope here.
 
 The debug channel (issue 05, ADR-0003): `_DebugCollector` is the `Sink` this
@@ -64,6 +65,7 @@ from joint_editor.result import DebugMark
 from joint_editor.result import DebugMarkFailure
 from joint_editor.result import Evaluation
 from joint_editor.result import FeatureFailure
+from joint_editor.result import GeometryFailure
 from joint_editor.result import JointParam
 from joint_editor.result import LoadFailure
 from joint_editor.result import ProbeObservation
@@ -399,20 +401,24 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, 
         # Triggers feature application; a feature that fails to apply is
         # swallowed by compas_timber and recorded on `beam.debug_info`
         # instead of raising, leaving earlier successful cuts intact.
-        mesh = beam.geometry.to_viewmesh()
-
+        # Anything else a feature raises is this beam's failure, not the Run's.
         errors: list = list(errors_by_beam_id.get(id(beam), []))
+        mesh, edges = None, ()
+        try:
+            mesh, edges = beam.geometry.to_viewmesh(), _brep_edges(beam.geometry)
+        except Exception as exc:  # noqa: BLE001 - the developer's own code raised; a diagnostic, not a bridge error
+            errors.append(GeometryFailure(message=f"{type(exc).__name__}: {exc}", line=_line_in(exc, filename)))
         errors.extend(FeatureFailure(message=error.message) for error in beam.debug_info)
 
         beam_results.append(
             BeamResult(
                 mesh=mesh,
                 role=_role_at(roles_by_index, i),
-                live=True,
+                live=mesh is not None,
                 errors=tuple(errors),
                 ref_sides=_ref_side_frames(beam),
                 blank=_blank_mesh(beam),
-                edges=_brep_edges(beam.geometry),
+                edges=edges,
                 blank_edges=_brep_edges(Brep.from_box(beam.blank)),
                 label_point=label_points[i],
             )

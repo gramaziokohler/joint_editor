@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from joint_editor.result import BeamJoiningFailure
+from joint_editor.result import GeometryFailure
 
 if TYPE_CHECKING:
     from joint_editor.result import RunResult
@@ -56,20 +57,20 @@ def diagnostics_from_result(result: RunResult) -> tuple[Diagnostic, ...]:
         line = getattr(failure, "line", None)
         return (Diagnostic(message=failure.message, severity="error", line=line),)
 
-    # A joint that failed is an error, reported once - on the line it came out
-    # of - rather than once per beam it shares with the others.
-    joining: dict[tuple[str, int | None], list[str]] = {}
+    # A joint that failed, or a beam whose geometry raised, is an error, reported
+    # once - on the line it came out of - rather than once per beam that shares it.
+    failed: dict[tuple[str, int | None], list[str]] = {}
     warnings = []
     for beam in result.beams:
         label = beam.role or "beam"
         for error in beam.errors:
-            if isinstance(error, BeamJoiningFailure):
-                joining.setdefault((error.message, error.line), []).append(label)
+            if isinstance(error, (BeamJoiningFailure, GeometryFailure)):
+                failed.setdefault((error.message, error.line), []).append(label)
             else:
                 warnings.append(Diagnostic(message=f"{label}: {error.message}", severity="warning"))
     diagnostics = [
         Diagnostic(message=f"{', '.join(labels)}: {message}", severity="error", line=line)
-        for (message, line), labels in joining.items()
+        for (message, line), labels in failed.items()
     ]
     diagnostics.extend(warnings)
 
@@ -100,7 +101,7 @@ def decide_push(
 ) -> tuple[FuseState, bool]:
     """Advance the fuse by one Run and decide whether its result reaches the viewport.
 
-    A Run with any geometry (`load_failure` is `None`) always pushes and
+    A Run with any geometry (a beam that is Live) always pushes and
     clears the fuse - liveness is reported honestly every Run regardless of
     the fuse (ADR-0004); the fuse only ever withholds the no-geometry case.
     A total-failure Run starts the fuse on the first failure of a streak and
@@ -108,7 +109,8 @@ def decide_push(
     start - so a single transient failure, or one fixed well within the
     fuse window, never reaches the viewport and therefore never ghosts it.
     """
-    if result.load_failure is None:
+    no_geometry = bool(result.beams) and not any(beam.live for beam in result.beams)
+    if result.load_failure is None and not no_geometry:
         return FuseState(failing_since=None), True
 
     failing_since = state.failing_since if state.failing_since is not None else now

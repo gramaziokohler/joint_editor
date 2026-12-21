@@ -22,7 +22,7 @@ Writing the buffer has none of that. The drag ends and the file says what the vi
 
 ## Why the range is guessed, with a comment as the escape hatch
 
-A slider needs bounds and the source rarely states any. Two rules, in order: a trailing `# 0..40` wins, and otherwise the range is derived as 100% either side of the current value, which puts that value in the middle of its own slider.
+A slider needs bounds and the source rarely states any. Two rules, in order: a trailing `# 0..40` wins (spelled `# [0..40]` since ADR-0021), and otherwise the range is derived as 100% either side of the current value, which puts that value in the middle of its own slider.
 
 Guessing first and declaring second, rather than the reverse, is what keeps this free of ceremony: a variable is draggable the moment it exists. And the declaration, when it is wanted, is a plain comment — not a decorator, not a `knob()` call, not a stanza in the Fixture. It survives being shipped in the module (`# 0..40` is a comment to anyone who does not have this tool), which nothing tool-specific in the syntax would.
 
@@ -30,7 +30,7 @@ A derived range is **held** while the cursor stays on the variable. Recomputing 
 
 ## Consequences
 
-- **Undo gets one entry per tick of a drag**, because each tick is an ordinary `WorkspaceEdit`. ⌘Z after a Sweep walks back through it rather than jumping to where the drag began. The alternative — commit on release — was rejected above for the mode it introduces; if the undo noise turns out to matter more than that, it is a `pointerup` away.
+- **Undo gets one entry per tick of a drag**, because each tick is an ordinary `WorkspaceEdit`. ⌘Z after a Sweep walks back through it rather than jumping to where the drag began. The alternative — commit on release — was rejected above for the mode it introduces; if the undo noise turns out to matter more than that, it is a `pointerup` away. *Since superseded: ticks are grouped into one undo step by time, with no commit and no mode (docs/knobs.md).*
 - **The bridge holds the buffer between Runs.** It has to: VS Code only hears about a tick after the fact, and the next tick 60 ms later cannot wait for the buffer to come back. Runs stay pure; the bridge does not.
 - **There are now two ways a Run starts** — the extension asking, and a drag causing — and they share one Worker behind one lock. A drag's Runs are coalesced to the newest value (`KnobRuns`), which is right rather than merely cheap: a Sweep is a way of looking, and what you are looking at is where the thumb is now.
 - **A drag's diagnostics need their own channel**, since nothing requested those Runs. Hence the `diagnostics` event, alongside `edit`.

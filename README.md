@@ -532,23 +532,25 @@ middle of the slider — `4.0` gives you `0..8`. When that's the wrong range,
 say so in a comment:
 
 ```python
-TAPER = 4.0  # 0..12
-ANGLE = 35.0  # range: 0..90 step 5
-SPACING = 20  # 10..60
+TAPER = 4.0  # [0.0..12.0]
+ANGLE = 35.0  # [0..90]
+SPACING = 20  # [10..60]
 ```
 
-The `range:` prefix and the step are both optional, and the declaration has to
-be the whole comment — a comment that merely mentions two numbers is a comment.
-It is a plain comment either way, so it costs nothing in the file you ship.
+The syntax is [Strata Nova](https://github.com/gramaziokohler/strata-nova)'s,
+and the declaration has to be the whole comment — a comment that merely
+mentions a range is a comment. A range that cannot be used (`# [40..0]`, a
+value outside it) is a warning on its line. It is a plain comment either way,
+so it costs nothing in the file you ship.
 
 **Ints stay ints.** `SPACING = 20` never comes back as `20.3`, and
 `ANGLE = 35.0` never comes back as `35`. Asking an int for fractions is
-explicit: give it a fractional step.
+explicit: put a decimal point in its range. A float is written back with as
+many decimals as its value or range has.
 
 **The value is written to your buffer, not held somewhere.** The file is always
-what the viewport is showing, ⌘S saves it like any other edit, and ⌘Z undoes it
-— though a drag lands one undo entry per tick, so ⌘Z walks back through a drag
-rather than jumping to where it began
+what the viewport is showing, ⌘S saves it like any other edit, and ⌘Z returns
+to where the drag began
 ([ADR-0013](docs/adr/0013-a-knob-is-chosen-by-the-cursor-and-writes-to-the-buffer.md)).
 
 Any literal assigned to a single dotted name gets one — a module constant, a

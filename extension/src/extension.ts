@@ -76,6 +76,22 @@ const stepLines = vscode.window.createTextEditorDecorationType({
 let editQueue: Promise<void> = Promise.resolve();
 let editsInFlight = 0;
 
+// One drag is one undo step: ticks this close together extend the step the
+// first one opened, and the step closes once they stop. The slider sends no
+// "drag ended", and arrow keys on it tick the same way, so time is the signal.
+const DRAG_UNDO_GAP_MS = 500;
+
+interface DragStep {
+  editor: vscode.TextEditor;
+  version: number;
+  // Where the last tick's text is, to close the step on (`closeDragStep`).
+  range: vscode.Range;
+  text: string;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+let dragStep: DragStep | undefined;
+
 function config(resource: vscode.Uri): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration("jointEditor", resource);
 }
@@ -459,10 +475,11 @@ function publishDiagnostics(uri: vscode.Uri, reported: RunDiagnostic[]): void {
  * It is an ordinary edit, deliberately: it lands in the undo stack, it makes
  * the file dirty, and the change event it provokes schedules a Run like any
  * keystroke would. What the developer ends the drag on is what the file
- * says, with nothing left to save or commit.
+ * says, with nothing left to save or commit. A whole drag is one undo step
+ * (`DRAG_UNDO_GAP_MS`), so ⌘Z returns to where it began.
  *
  * The bridge decided the range and the text (ADR-0005); this queues it
- * behind whatever is already going in, because `applyEdit` is asynchronous
+ * behind whatever is already going in, because edits are asynchronous
  * and a drag produces one of these every 60 ms.
  */
 function applyBufferEdit(edit: BufferEdit): void {
@@ -476,12 +493,64 @@ function applyBufferEdit(edit: BufferEdit): void {
       log.warn(`knob edit dropped: no open document at ${edit.path} with line ${edit.line}`);
       return;
     }
-    const workspaceEdit = new vscode.WorkspaceEdit();
     const line = edit.line - 1;
-    workspaceEdit.replace(document.uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
-    if (!(await vscode.workspace.applyEdit(workspaceEdit))) {
-      log.warn(`VS Code refused a knob edit to ${edit.path}`);
+    const range = new vscode.Range(line, edit.start, line, edit.end);
+    const editor = vscode.window.visibleTextEditors.find((candidate) => candidate.document === document);
+    if (!editor) {
+      // Undo stops belong to an editor, and this module is not in one on
+      // screen: an undo entry per tick, then, rather than no edit at all.
+      const workspaceEdit = new vscode.WorkspaceEdit();
+      workspaceEdit.replace(document.uri, range, edit.text);
+      if (!(await vscode.workspace.applyEdit(workspaceEdit))) {
+        log.warn(`VS Code refused a knob edit to ${edit.path}`);
+      }
+      return;
     }
+
+    // Continuing only if nothing but this drag has touched the buffer since.
+    const continuing = dragStep?.editor.document === document && dragStep.version === document.version;
+    clearTimeout(dragStep?.timer);
+    dragStep = undefined;
+    const applied = await editor.edit((builder) => builder.replace(range, edit.text), {
+      undoStopBefore: !continuing,
+      undoStopAfter: false,
+    });
+    if (!applied) {
+      log.warn(`VS Code refused a knob edit to ${edit.path}`);
+      return;
+    }
+    const step: DragStep = {
+      editor,
+      version: document.version,
+      range: new vscode.Range(line, edit.start, line, edit.start + edit.text.length),
+      text: edit.text,
+      timer: setTimeout(() => closeDragStep(step), DRAG_UNDO_GAP_MS),
+    };
+    dragStep = step;
+  });
+}
+
+/**
+ * Ends the undo step a drag has been building, so the next edit - typing,
+ * or another drag - is an undo step of its own.
+ *
+ * The API places an undo stop only alongside an edit, so this rewrites the
+ * last tick's text over itself. Not when anything else has edited the buffer
+ * since: that range may no longer hold the text.
+ */
+function closeDragStep(step: DragStep): void {
+  queueEdit(step.editor.document.uri.fsPath, async () => {
+    if (dragStep !== step) {
+      return;
+    }
+    dragStep = undefined;
+    if (step.editor.document.version !== step.version) {
+      return;
+    }
+    await step.editor.edit((builder) => builder.replace(step.range, step.text), {
+      undoStopBefore: false,
+      undoStopAfter: true,
+    });
   });
 }
 

@@ -262,3 +262,11 @@ def test_a_run_outlived_by_a_switch_reports_its_diagnostics_on_its_own_module(ed
     editor.bridge._knob_run(editor.sources["a"])
 
     assert editor.bridge._wire.sent[-1]["path"].endswith("a.py")
+
+
+def test_a_run_says_where_a_range_comment_cannot_be_used(editor):
+    editor.sources["a"] = "depth = 500.0  # [0..40]\n"
+
+    diagnostics = editor.run("a")["diagnostics"]
+
+    assert {"message": "500.0 is outside [0..40].", "severity": "warning", "line": 1} in diagnostics

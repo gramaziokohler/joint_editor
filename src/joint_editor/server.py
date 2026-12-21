@@ -87,8 +87,8 @@ anything the extension asked for:
     <- {"event": "diagnostics", "path": str, "diagnostics": [...]}
 
 `edit` is a replacement the extension applies to the buffer: `line` is
-1-based like a diagnostic's, `start` and `end` are character offsets into
-it. `diagnostics` is the same list a Run response carries, for the Runs a
+1-based like a diagnostic's, `start` and `end` are UTF-16 code unit offsets
+into it, as VS Code counts columns. `diagnostics` is the same list a Run response carries, for the Runs a
 drag causes that the extension never asked for - and, since ADR-0014, for
 the Runs a cursor move causes as well, arriving in another module included.
 
@@ -136,6 +136,7 @@ from joint_editor.fixture import BeamSpec
 from joint_editor.fixture import Fixture
 from joint_editor.fixture import NamedFixture
 from joint_editor.knobs import find_knob
+from joint_editor.knobs import range_diagnostics
 from joint_editor.knobs import turn
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
@@ -631,6 +632,9 @@ class Bridge:
         diagnostics = [
             _diagnostic_dict(d.message, d.severity, d.line) for d in diagnostics_from_result(result)
         ]
+        # With every Run's, since a Run's diagnostics replace the file's: a
+        # range comment the Knob cannot use says so where it was written.
+        diagnostics += [_diagnostic_dict(message, "warning", line) for line, message in range_diagnostics(source)]
         # One line per Run at INFO, because "which edit was it that stopped
         # pushing" is the question a log of the live loop exists to answer.
         logger.info(

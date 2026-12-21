@@ -16,11 +16,13 @@ from joint_editor.probes import REPR_LIMIT
 from joint_editor.probes import Probe
 from joint_editor.result import BeamJoiningFailure
 from joint_editor.result import FeatureFailure
+from joint_editor.result import GeometryFailure
 from joint_editor.result import LoadFailure
 from joint_editor.result import SyntaxFailure
 from joint_editor.run import evaluate
 from joint_editor.run import run
 from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE
+from tests.conftest import CRASHING_FEATURE_SOURCE
 from tests.conftest import DEBUG_MARK_SOURCE
 from tests.conftest import FEATURE_FAILURE_SOURCE
 from tests.conftest import PROBE_SOURCE
@@ -253,6 +255,24 @@ def test_liveness_is_decided_per_beam_not_per_run():
     assert cross.live is True
     assert len(main.errors) == 1
     assert len(cross.errors) == 0
+
+
+def test_a_beam_whose_geometry_raises_is_stale_and_leaves_the_others_live():
+    result = run(CRASHING_FEATURE_SOURCE, t_fixture(), filename="my_joint.py")
+
+    assert result.load_failure is None
+    main = next(b for b in result.beams if b.role == "main_beam")
+    assert main.live is False
+    assert main.mesh is None
+    # `BrokenFeature.apply` is in the module, so the failure has a line of it to point at.
+    assert main.errors == (GeometryFailure(message="AttributeError: synthetic crash", line=8),)
+    assert main.blank is not None
+    assert len(main.ref_sides) == 6
+
+    cross = next(b for b in result.beams if b.role == "cross_beam")
+    assert cross.live is True
+    assert cross.mesh is not None
+    assert cross.errors == ()
 
 
 def test_every_beam_gets_one_ref_side_frame_per_side_with_the_correct_index():

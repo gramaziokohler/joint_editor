@@ -15,7 +15,7 @@ Things worth trying, in rough order of interest:
 - Add a number of your own - `TAPER = 4.0` at the top of the file, or
   `self.taper = 4.0` in `__init__` - and put the cursor on it. A slider
   appears in the viewport, and dragging it rewrites that number here while the
-  beams follow. A trailing comment sets its range: `TAPER = 4.0  # 0..12`.
+  beams follow. A trailing comment sets its range: `TAPER = 4.0  # [0.0..12.0]`.
 - Put the cursor on the `face = ...` line in `cutting_plane` instead. That
   frame is drawn in the viewport for as long as you stand there, with nothing
   added to this file - and the line above it reads out `facing_index` as a
@@ -115,8 +115,8 @@ class StarterTButtJoint(Joint):
         incidence = beam_ref_side_incidence(self.main_beam, self.cross_beam, ignore_ends=True)
         facing_index = min(incidence, key=lambda i: incidence[i])
         face = self.cross_beam.ref_sides[facing_index].copy()
-        self.setback += 5 # -10.0..15.0
-        rotation = 0  # 0.0..360.0
+        self.setback += 5  # [-10..15]
+        rotation = 0  # [0..360]
         face.rotate(math.radians(rotation), face.point)
         return Plane(face.point + face.normal * self.setback, -face.normal)
 
