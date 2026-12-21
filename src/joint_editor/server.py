@@ -70,10 +70,12 @@ events, since the same things change when the file is edited instead:
     <- {"event": "timeline", "state": {...}}
     <- {"event": "rewrite", "path": str, "source": str}
     <- {"event": "highlight", "path": str, "lines": [int, int] | null}
+    <- {"event": "show_code", "path": str}
 
 `state` is everything the panels show. `rewrite` is the module's whole new
 text; the extension changes only the lines that differ. `highlight` is the
-selected step's lines, 1-based and inclusive.
+selected step's lines, 1-based and inclusive. `show_code` asks for the
+module's text to be brought up: the viewport was put in expert mode (ADR-0022).
 
     -> {"id": 9, "cmd": "shutdown"}
     <- {"id": 9, "ok": true}
@@ -782,6 +784,8 @@ class Bridge:
                 self._edit_timeline(action, data)
             elif action == "select":
                 self._select_step(data.get("id"))
+            elif action == "beam":
+                self._choose_beam(data.get("guid"))
             elif action in ("hover", "pick_hover", "pick"):
                 return {"notice": None, "pick": self._point_at(action, data)}
             elif action == "ready":
@@ -803,15 +807,33 @@ class Bridge:
         """
         if self._source is None or self._module_path is None:
             return
+        # A Knob writes to the source here before the editor sends it back.
+        self._timeline.follow(self._module_path, self._source)
+        was_active = self._timeline.active
         after = self._timeline.edit(action, data)
-        if after is None or after == self._source:
+        if action == "expert":
+            self._wire.send({"event": "show_code", "path": self._module_path})
+        if after is not None and after != self._source:
+            self._wire.send({"event": "rewrite", "path": self._module_path, "source": after})
+            self._source = after
+            self._timeline.follow(self._module_path, after)
+        elif self._timeline.active == was_active:
             self._send_timeline()
             return
-        self._wire.send({"event": "rewrite", "path": self._module_path, "source": after})
-        self._source = after
-        self._timeline.follow(self._module_path, after)
+        if self._timeline.active != was_active:
+            # Between no-code and expert (ADR-0022): the Knob and the Probe are the code's.
+            self._refresh_cursor()
         self._highlight_step()
-        self._knob_runs.submit(after)
+        self._knob_runs.submit(self._source)
+
+    def _choose_beam(self, guid: str | None) -> None:
+        """Take the beam clicked in the view as the one new steps are for; without a guid, none."""
+        design = self._timeline.design
+        if self._timeline.active and design is not None:
+            index = None if guid is None else self._viewport.beam_index(guid)
+            if guid is None or index is not None:
+                self._timeline.beam = None if index is None else design["roles"][index]
+        self._send_timeline()
 
     def _select_step(self, step_id: str | None) -> None:
         """Show what a step does. Nothing Runs, so beams moved aside stay where they are."""

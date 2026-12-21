@@ -90,9 +90,10 @@ def new_beam(design) -> tuple:
     return f"beam_{count}", spec
 
 
-def new_step(kind: str, design: dict, position=None) -> dict:
+def new_step(kind: str, design: dict, position=None, beam=None) -> dict:
     """A step of `kind`, to go at `position` in the timeline (the end by default), with its id
-    and name unused in `design`, and values that make a working step to start from."""
+    and name unused in `design`, and values that make a working step to start from. A kind
+    that works on a beam works on `beam`, if given."""
     if kind not in STEP_KINDS:
         raise ValueError(f"Unknown kind of step: {kind!r}")
     spec = STEP_KINDS[kind]
@@ -115,7 +116,7 @@ def new_step(kind: str, design: dict, position=None) -> dict:
             fields[field.key] = bool(field.default)
         else:
             fields[field.key] = field.default if field.default is not None else ""
-    fields.update(_starting_values(kind, design, position))
+    fields.update(_starting_values(kind, design, position, beam))
     return {
         "id": f"s{number}",
         "kind": kind,
@@ -130,11 +131,36 @@ def new_step(kind: str, design: dict, position=None) -> dict:
 _ANCHOR_PREFIX = {"face_anchor": "face", "axis_anchor": "axis", "point_anchor": "node"}
 
 
-def _starting_values(kind, design, position):
+def _beam_of(plane, steps):
+    """The role of the beam a plane was made from, through the planes in between, or None."""
+    made = {f"@{step['fields'].get('name')}": step["fields"].get("base", "") for step in steps}
+    for _ in steps:  # no longer a way back than there are steps, even if two name each other
+        plane = made.get(plane, plane)
+    side = side_of(plane)
+    return side[0] if side else None
+
+
+def _starting_values(kind, design, position, beam=None):
     """What a new step starts with: the usual case, from what is before it in the timeline.
-    `a` is the first beam (in a T, the one whose end meets the other), `b` the second."""
-    a, b = design["roles"][:2]
+    `a` is the first beam (in a T, the one whose end meets the other), `b` the second. For a
+    chosen `beam` it is the usual case with that beam in its place, facing the other."""
+    roles = design["roles"]
+    a, b = roles[:2]
     steps = design["steps"][: len(design["steps"]) if position is None else position]
+    if beam is None:
+        return _values_between(kind, design, steps, a, b)
+    other = default_faces(roles, roles.index(beam))
+    usual = _values_between(kind, design, steps, a, b)
+    if "beam" not in usual:
+        return usual
+    if usual["beam"] == b:
+        return _values_between(kind, design, steps, other, beam)
+    # Its own plane would cut the beam along its side; the other beam's is what it meets.
+    met = [step for step in steps if _beam_of(f"@{step['fields'].get('name')}", steps) != beam]
+    return _values_between(kind, design, met, beam, other)
+
+
+def _values_between(kind, design, steps, a, b):
 
     def made(what):
         return [f"@{step['fields']['name']}" for step in steps if makes(step["kind"]) == what and step["fields"].get("name")]

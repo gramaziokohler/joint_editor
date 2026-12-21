@@ -25,8 +25,12 @@ The mapping from a Fixture's beams to the named element parameters of the class 
 _Avoid_: beam order, assignment, argument mapping
 
 **Timeline**:
-The steps a Joint Module was generated from, kept in the module itself as `JOINT_DESIGN` and edited in the viewport instead of in the code. Open only while the code is still what those steps generate; **locked** once somebody has written in it, until they choose to go back and lose what they wrote (ADR-0020).
-_Avoid_: history, recipe, graph, wizard, no-code mode
+The steps a Joint Module was generated from, kept in the module itself as `JOINT_DESIGN` and edited in the viewport instead of in the code. Open only while the code is still what those steps generate; **locked** once somebody has written in it, until they go back: with the numbers they changed, or without what they wrote (ADR-0020, ADR-0022).
+_Avoid_: history, recipe, graph, wizard
+
+**No-code mode**, **Expert mode**:
+The two ways to work on a Joint Module, chosen in the viewport. No-code shows the Timeline and its panels; expert shows the code, with the Knob, the Probe and the Panel. The module is the same file in both, and a hand-written one only has expert (ADR-0022).
+_Avoid_: beginner mode, code mode, view
 
 **Step**:
 One entry of a Timeline: a plane, a measurement, a cut, a lap. Runs in order, may name what earlier ones made, and becomes a few lines of the module.

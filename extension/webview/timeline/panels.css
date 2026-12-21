@@ -121,10 +121,42 @@
   display: none;
 }
 
+.jd-dock-head {
+  display: flex;
+  align-items: center;
+}
+
+.jd-modes {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+  padding: 4px 8px;
+}
+
+.jd-modes button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.jd-timeline-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.jd-for-beam {
+  max-width: 110px;
+  font-size: 11.5px;
+}
+
 /* ---- Fixtures ------------------------------------------------------------------------- */
 
 .jd-fixtures {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   min-height: 36px;

@@ -5,8 +5,11 @@
       <button class="jd-tool" title="Redo (Ctrl+Y)" :disabled="!state.canRedo" @click="send('redo')"><Redo2 class="size-4" /></button>
     </div>
     <div class="jd-timeline-add">
-      <button ref="addButton" class="jd-add-button" :aria-expanded="adding" title="Add a step" @click="toggleMenu">
+      <button ref="addButton" class="jd-add-button" :aria-expanded="adding" :title="state.beam ? `Add a step to ${state.beam}` : 'Add a step'" @click="toggleMenu">
         <Plus class="size-4" />
+      </button>
+      <button v-if="state.beam" class="jd-tool jd-for-beam" :title="`New steps go on ${state.beam}. Click to let go of it.`" @click="send('beam')">
+        <span class="jd-swatch" :style="{ background: roleColor(state.beam) }" />{{ state.beam }}<X class="size-3.5" />
       </button>
       <Teleport to="body">
       <div v-if="adding" class="jd-catalogue-backdrop" @click="adding = false" />
@@ -16,7 +19,7 @@
           <input ref="search" v-model="query" placeholder="Find a step: cut, plane, distance…" aria-label="Find a step" @keydown.enter="addFirst" />
         </label>
         <div class="jd-catalogue-columns">
-          <section v-for="category in catalogue" :key="category.key" :style="{ '--jd-category': CATEGORY_COLORS[category.key] }">
+          <section v-for="category in shown" :key="category.key" :style="{ '--jd-category': CATEGORY_COLORS[category.key] }">
             <h5 :title="category.help">{{ category.label }}</h5>
             <button
               v-for="kind in category.kinds"
@@ -38,7 +41,8 @@
             <strong>{{ pointedKind.label }}</strong>: {{ pointedKind.help }}
             <em v-if="pointedKind.makes"> Later steps use what it makes by name.</em>
           </template>
-          <template v-else>Added after the selected step. Point at a step to read what it does.</template>
+          <template v-else>Added {{ state.beam ? `to ${state.beam}, ` : "" }}after the selected step. Point at a step to read what it does.</template>
+          <button v-if="shown.length < catalogue.length" class="jd-tool" @click="everything = true">Planes, measurements and anchors…</button>
         </footer>
       </div>
       </Teleport>
@@ -92,14 +96,14 @@
       <li v-if="gap === steps.length && dragging" class="jd-gap" aria-hidden="true" />
       <li v-if="markerAt === null" class="jd-marker jd-marker-end" draggable="true" title="Timeline marker: drag it back to roll back the steps after it" @dragstart="dragStart($event, 'marker')" @dragend="dragEnd" />
       <li v-if="!steps.length" class="jd-empty">
-        Add a step with + : planes and points to build on, measurements, then the cuts, laps and pockets that use them.
+        Click a beam and add a step with + : planes and points to build on, measurements, then the cuts, laps and pockets that use them.
       </li>
     </ol>
   </section>
 </template>
 
 <script setup lang="ts">
-import { EyeOff, Plus, Redo2, Search, TriangleAlert, Undo2 } from "lucide-vue-next";
+import { EyeOff, Plus, Redo2, Search, TriangleAlert, Undo2, X } from "lucide-vue-next";
 import { computed, nextTick, ref } from "vue";
 
 import { CATEGORY_COLORS, STEP_ICONS } from "./icons";
@@ -136,6 +140,13 @@ const catalogue = computed(() => {
   });
 });
 
+/** With a beam chosen, what can be done to it comes first; the rest is a click or a search away. */
+const everything = ref(false);
+const shown = computed(() => {
+  if (!state.value?.beam || everything.value || query.value.trim()) return catalogue.value;
+  return catalogue.value.filter((category) => category.kinds.some((kind) => kind.fields.some((field) => field.key === "beam"))).reverse();
+});
+
 const pointedKind = computed(() => (pointed.value ? state.value?.vocabulary.stepKinds[pointed.value] : null));
 
 /** The menu opens above the + button; it lives outside the panel, which would clip it. */
@@ -145,13 +156,14 @@ function toggleMenu() {
   if (box) menuStyle.value = { left: `${Math.max(12, Math.min(box.left, window.innerWidth - width - 12))}px`, bottom: `${window.innerHeight - box.top + 6}px`, width: `${width}px` };
   adding.value = !adding.value;
   query.value = "";
+  everything.value = false;
   pointed.value = null;
   if (adding.value) nextTick(() => search.value?.focus());
 }
 
 /** Enter adds the best match: one whose name has the words, before one whose help has them. */
 function addFirst() {
-  const found = catalogue.value.flatMap((category) => category.kinds);
+  const found = shown.value.flatMap((category) => category.kinds);
   const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const byName = found.find((kind) => words.every((word) => kind.label.toLowerCase().includes(word)));
   const first = byName ?? found[0];
@@ -162,7 +174,7 @@ const gap = ref<number | null>(null); // where it would go: before steps[gap]
 
 function add(kind: string) {
   adding.value = false;
-  send("add_step", { kind });
+  send("add_step", { kind, beam: state.value?.beam });
 }
 
 function kindOf(step: Step) {

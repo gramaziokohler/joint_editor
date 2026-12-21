@@ -78,6 +78,8 @@ export interface BridgeEvents {
   onRewrite(path: string, source: string): void;
   /** The selected step's lines, 1-based and inclusive; `null` for none. */
   onHighlight(path: string, lines: [number, number] | null): void;
+  /** The viewport was put in expert mode (ADR-0022): the module's code is what is worked on. */
+  onShowCode(path: string): void;
   /** What the panels around the view show. Passed on as it is. */
   onTimeline(state: unknown): void;
   onDiagnostics(path: string, diagnostics: RunDiagnostic[]): void;
@@ -205,6 +207,10 @@ export class PythonBridge implements vscode.Disposable {
     }
     if (message.event === "highlight") {
       this.events.onHighlight(message.path as string, message.lines as [number, number] | null);
+      return;
+    }
+    if (message.event === "show_code") {
+      this.events.onShowCode(message.path as string);
       return;
     }
     if (message.event === "timeline") {

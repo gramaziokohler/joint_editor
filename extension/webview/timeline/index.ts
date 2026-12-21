@@ -12,7 +12,7 @@ import { definePlugin } from "@compas-dev/compas-threejs-ts";
 import { useDimensions } from "./dimensions";
 import Panels from "./Panels.vue";
 import { usePickingViewer } from "./picking";
-import { receive, send, type BridgeState } from "./state";
+import { designer, receive, send, type BridgeState } from "./state";
 
 export const timeline = definePlugin({
   name: "timeline",
@@ -24,7 +24,12 @@ export const timeline = definePlugin({
       else if (data?.type === "reset") receive(null);
     };
     window.addEventListener("message", listen);
-    const stops = [usePickingViewer(viewer), useDimensions(viewer), () => window.removeEventListener("message", listen)];
+    // The beam clicked is the one the next step is for. It stays so when the selection goes, as it
+    // does with every Run: the timeline has the button that lets go of it.
+    const stopSelection = viewer.selection.onChange((guid) => {
+      if (guid && designer.state) void send("beam", { guid });
+    });
+    const stops = [usePickingViewer(viewer), useDimensions(viewer), stopSelection, () => window.removeEventListener("message", listen)];
     // A viewport opened after the Run missed its state.
     void send("ready");
     return () => stops.forEach((stop) => stop());

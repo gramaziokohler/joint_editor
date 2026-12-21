@@ -3,8 +3,8 @@
 The module's text is the only copy of the joint (ADR-0020). Every message
 from the editor brings it, and `follow` reads the design back out of it; an
 edit in the panels answers with the text to put in its place. What is held
-here is only what the file has no room for: the selected step, and the
-designs Undo goes back to.
+here is only what the file has no room for: the selected step and beam, the
+designs Undo goes back to, and which modules are looked at in expert mode.
 
 No geometry and no threads: the bridge (`joint_editor.server`) runs what this
 says to run, and draws it.
@@ -20,6 +20,7 @@ from joint_editor.timeline.codegen import generate
 from joint_editor.timeline.edits import EDITS
 from joint_editor.timeline.edits import EditError
 from joint_editor.timeline.edits import edited
+from joint_editor.timeline.source import carried
 from joint_editor.timeline.source import design_in
 from joint_editor.timeline.source import untouched
 
@@ -49,14 +50,23 @@ class TimelineSession:
         self.mode = CODE
         self.design: dict | None = None
         self.selected: str | None = None
+        # The role of the beam clicked in the view: the one a new step is for.
+        self.beam: str | None = None
+        # Which modules are shown as code though they may be timelines (ADR-0022).
+        self._expert: set[str | None] = set()
         self._module: str | None = None
         self._source: str | None = None
         self._histories: dict[str, _History] = {}
 
     @property
     def active(self) -> bool:
-        """Whether the open module is a timeline the panels can edit."""
-        return self.mode == TIMELINE
+        """Whether the open module is a timeline the panels can edit, and is shown as one."""
+        return self.mode == TIMELINE and not self.expert
+
+    @property
+    def expert(self) -> bool:
+        """Whether the open module was put in expert mode: its code is worked on, as if it had no timeline."""
+        return self._module in self._expert
 
     @property
     def history(self) -> _History:
@@ -68,7 +78,7 @@ class TimelineSession:
         if module_path == self._module and source == self._source:
             return
         if module_path != self._module:
-            self.design, self.selected = None, None
+            self.design, self.selected, self.beam = None, None, None
         self._module, self._source = module_path, source
 
         design = design_in(source)
@@ -81,6 +91,8 @@ class TimelineSession:
         self.mode = TIMELINE if untouched(source, design) else LOCKED
         if not any(step["id"] == self.selected for step in design["steps"]):
             self.selected = None
+        if self.beam not in design["roles"]:
+            self.beam = None
 
     def run_source(self, source: str) -> str:
         """What to Run for `source`: itself, or only its steps before the marker where the timeline is rolled back."""
@@ -96,11 +108,11 @@ class TimelineSession:
         EditError
             If the design does not allow the action.
         """
-        if self.design is None or not (self.active or action == "back_to_timeline"):
+        if self.design is None or not (self.active or action in ("expert", "back_to_timeline")):
             return None
         history = self.history
-        if action == "back_to_timeline":
-            return generate(self.design).source
+        if action in ("expert", "back_to_timeline"):
+            return self._switch(action, drop=bool(data.get("drop")))
         if action in ("undo", "redo"):
             designs, target = (history.undo, history.redo) if action == "undo" else (history.redo, history.undo)
             if not designs:
@@ -129,6 +141,27 @@ class TimelineSession:
         self.design = after
         return source
 
+    def _switch(self, action: str, *, drop: bool) -> str | None:
+        """Go into expert mode, or out of it (ADR-0022): with the numbers changed in the code, or `drop` all changes."""
+        if action == "expert":
+            self._expert.add(self._module)
+            return None
+        before = self.design
+        if before is None or self.mode == TIMELINE:
+            self._expert.discard(self._module)
+            return None
+        after = before if drop else carried(self._source or "", before)
+        if after is None:
+            message = "Only changed numbers can go back to no-code mode, and there is more than that in your code."
+            raise EditError(message)
+        if after != before:
+            self.history.undo.append(before)
+            self.history.redo.clear()
+            self.history.merging = None
+        self._expert.discard(self._module)
+        self.design = after
+        return generate(after).source
+
     def lines(self) -> tuple[int, int] | None:
         """The selected step's lines in the module, 1-based and inclusive."""
         if not self.active or self.design is None or self.selected is None:
@@ -140,8 +173,10 @@ class TimelineSession:
         history = self.history
         return {
             "mode": self.mode,
+            "expert": self.expert,
             "design": self.design if self.active else None,
             "selected": self.selected,
+            "beam": self.beam if self.active else None,
             "canUndo": self.active and bool(history.undo),
             "canRedo": self.active and bool(history.redo),
         }
@@ -149,4 +184,4 @@ class TimelineSession:
 
 def handles(action: str) -> bool:
     """Whether `action` is one that changes the design, and so `TimelineSession.edit`'s."""
-    return action in EDITS or action in ("undo", "redo", "back_to_timeline")
+    return action in EDITS or action in ("undo", "redo", "expert", "back_to_timeline")

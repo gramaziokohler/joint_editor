@@ -176,6 +176,7 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
     onEdit: applyBufferEdit,
     onRewrite: rewriteModule,
     onHighlight: highlightLines,
+    onShowCode: (path) => void showCode(path),
     onTimeline: (state) => viewer.showTimeline(state),
     onDiagnostics: (path, reported) => publishDiagnostics(vscode.Uri.file(path), reported),
     onExit: () => {
@@ -624,9 +625,22 @@ function rewriteModule(path: string, source: string): void {
 }
 
 function isInATab(uri: vscode.Uri): boolean {
-  return vscode.window.tabGroups.all.some((group) =>
-    group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath === uri.fsPath),
-  );
+  return vscode.window.tabGroups.all.some((group) => hasTab(group, uri));
+}
+
+function hasTab(group: vscode.TabGroup, uri: vscode.Uri): boolean {
+  return group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath === uri.fsPath);
+}
+
+/** Brings a module's code up next to the viewport: in the tab it has, or a new one that doesn't cover the view. */
+async function showCode(path: string): Promise<void> {
+  const uri = vscode.Uri.file(path);
+  const groups = vscode.window.tabGroups.all;
+  const group = groups.find((one) => hasTab(one, uri)) ?? groups.find((one) => one.viewColumn !== viewer.column);
+  await vscode.window.showTextDocument(uri, { viewColumn: group?.viewColumn, preview: false });
+  if (!group) {
+    await vscode.commands.executeCommand("workbench.action.moveEditorToLeftGroup");
+  }
 }
 
 /** Marks the selected step's lines wherever the module is on screen, and scrolls to them if they are not in sight. */

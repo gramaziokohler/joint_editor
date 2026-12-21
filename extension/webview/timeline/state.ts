@@ -103,12 +103,16 @@ export interface FixtureForm {
 export interface BridgeState {
   /** A timeline, one changed by hand since, or code that never had one (ADR-0020) */
   mode: "timeline" | "locked" | "code";
+  /** Put in expert mode: worked on as code, timeline or not (ADR-0022) */
+  expert: boolean;
   module: string | null;
   design: Design | null;
   selected: string | null;
+  /** The role of the beam clicked in the view: the one a new step is for */
+  beam: string | null;
   canUndo: boolean;
   canRedo: boolean;
-  view: Omit<DesignerState, "design" | "selected" | "canUndo" | "canRedo"> | null;
+  view: Omit<DesignerState, "design" | "selected" | "beam" | "canUndo" | "canRedo"> | null;
   fixtures: { list: FixtureRow[]; chosen: string | null; form: FixtureForm | null };
 }
 
@@ -116,6 +120,7 @@ export interface BridgeState {
 export interface DesignerState {
   design: Design;
   selected: string | null;
+  beam: string | null;
   canUndo: boolean;
   canRedo: boolean;
   status: Record<string, Status>;
@@ -181,7 +186,7 @@ export function receive(next: BridgeState | null): void {
   const { design = null, view = null } = next ?? {};
   designer.state =
     next && design && view
-      ? { ...view, design, selected: next.selected, canUndo: next.canUndo, canRedo: next.canRedo }
+      ? { ...view, design, selected: next.selected, beam: next.beam, canUndo: next.canUndo, canRedo: next.canRedo }
       : null;
   designer.version += 1;
 }
@@ -209,7 +214,7 @@ interface Answer {
 }
 
 /** Actions nobody pressed a button for: they neither raise a notice nor clear one. */
-const QUIET = new Set(["ready", "hover", "pick_hover"]);
+const QUIET = new Set(["ready", "hover", "pick_hover", "beam"]);
 
 /** Sends an action to the bridge; what it changes comes back as a state. */
 export async function send(action: string, data?: unknown): Promise<Answer | null> {

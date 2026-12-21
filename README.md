@@ -115,13 +115,17 @@ butt, a lap, a tenon…) and where to put it. The joint opens with its steps
 under the 3D view. Select one to change it, press **+** to add one, drag a
 parameter's slider; the Python file beside it is written for you, and the
 selected step's lines are marked in it. You can close the code's tab and work
-in the view alone.
+in the view alone. To work on one beam, click it first: **+** then lists the
+processings, and adds them to that beam.
 
-It is a normal Joint Module, so you can also write in it. From then on the code
-is yours and the timeline is locked; **Back to the timeline…** generates the
-file again without your changes.
+This is **No-code** mode. **Expert**, next to it under the 3D view, brings up
+the same joint's code to work on like any other Joint Module. Going back to
+**No-code** takes along the numbers you changed. Anything else you wrote has no
+step to go to, so you are asked whether to keep your code or drop your changes.
+A joint written by hand only has **Expert**.
 [ADR-0020](docs/adr/0020-the-timeline-is-a-file-that-generates-and-reads-back.md)
-has the details. From the terminal:
+and [ADR-0022](docs/adr/0022-no-code-and-expert-are-two-ways-into-one-file.md)
+have the details. From the terminal:
 
 ```bash
 uv run joint-editor templates

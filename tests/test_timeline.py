@@ -18,8 +18,10 @@ from joint_editor.situation import situation
 from joint_editor.stock import fixtures_for
 from joint_editor.stock import stock_fixtures
 from joint_editor.timeline.codegen import generate
+from joint_editor.timeline.design import new_step
 from joint_editor.timeline.edits import EditError
 from joint_editor.timeline.session import TimelineSession
+from joint_editor.timeline.source import carried
 from joint_editor.timeline.source import design_in
 from joint_editor.timeline.source import untouched
 from joint_editor.timeline.templates import TEMPLATES
@@ -127,6 +129,102 @@ def test_a_new_joint_on_the_timeline_is_one_untouched_file(tmp_path, capsys):
     assert main(["new", str(path), "--timeline", "l_miter"]) == 1
 
 
+# --- Numbers changed by hand, carried back (ADR-0022) -----------------------------
+
+
+def _by_hand(source, *changes):
+    """`source` with its code changed, and the design at its end left as it was."""
+    at = source.index("JOINT_DESIGN = ")
+    code = source[:at]
+    for old, new in changes:
+        assert old in code
+        code = code.replace(old, new)
+    return code + source[at:]
+
+
+def test_numbers_changed_by_hand_are_carried_into_the_design():
+    source = _by_hand(_source("notched_t_butt"), ("mill_depth=20", "mill_depth=35.5"))
+
+    design = carried(source, design_in(source))
+
+    assert design["parameters"][0]["expression"] == "35.5"
+    assert "mill_depth=35.5" in generate(design).source
+
+
+def test_several_numbers_are_carried_at_once_and_a_negative_one_too():
+    design = _design()
+    design["parameters"] = [
+        {"name": name, "expression": value, "kind": "length", "exposed": True, "description": "", "min": "", "max": ""}
+        for name, value in (("one", "5"), ("two", "5"), ("three", "-7"))
+    ]
+    source = _by_hand(generate(design).source, ("two=5", "two=-6"), ("three=-7", "three=8"))
+
+    after = carried(source, design_in(source))
+
+    assert [one["expression"] for one in after["parameters"]] == ["5", "-6", "8"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("def add_features(self):", "def add_features(self):\n        extra = 1"),
+        ("mill_depth=20", "mill_depth=20 + 1"),
+        ("# ---- Joinery", "# mine\n    # ---- Joinery"),
+        ("class ", "clas "),
+    ],
+)
+def test_anything_but_a_number_stays_code(change):
+    source = _by_hand(_source("notched_t_butt"), change)
+
+    assert carried(source, _design("notched_t_butt")) is None
+
+
+def test_a_number_outside_its_parameters_range_stays_code():
+    design = _design("notched_t_butt")
+    design["parameters"][0].update(min="5", max="40")
+    source = _by_hand(generate(design).source, ("mill_depth=20", "mill_depth=90"))
+
+    assert carried(source, design_in(source)) is None
+
+
+# --- The beam a new step is for ---------------------------------------------------
+
+
+# Steps that need a field picked before they work on a T: main_beam ends short of the joint's
+# point, where a drilling starts out, and the other two do the same with no beam chosen.
+UNFINISHED = {
+    ("drilling", "main_beam"),
+    ("slot", "main_beam"),
+    ("double_cut", "main_beam"),
+    ("double_cut", "cross_beam"),
+}
+
+
+@pytest.mark.parametrize("beam", ["main_beam", "cross_beam"])
+@pytest.mark.parametrize("kind", ["extend", "cut", "double_cut", "lap", "pocket", "slot", "drilling", "tenon"])
+def test_a_step_works_on_the_chosen_beam(kind, beam):
+    design = _design()
+    design["steps"] = []
+
+    step = new_step(kind, design, beam=beam)
+    design["steps"].append(step)
+
+    assert step["fields"]["beam"] == beam
+    if (kind, beam) in UNFINISHED:
+        return
+    shown = view(design, stock_fixtures("TOPO_T")[0].fixture, None)
+    assert shown.state["errors"] == {}
+
+
+def test_a_beam_is_not_cut_with_its_own_plane():
+    design = _design()
+    design["steps"] += [new_step("plane", design)]  # on cross_beam
+    design["steps"] += [new_step("move", design)]  # and one from that
+
+    assert new_step("cut", design, beam="main_beam")["fields"]["plane"].startswith("@")
+    assert new_step("cut", design, beam="cross_beam")["fields"]["plane"] == "main_beam.ref"
+
+
 # --- The session ---------------------------------------------------------------
 
 
@@ -154,7 +252,7 @@ def test_a_hand_edit_locks_the_timeline_and_taking_it_back_unlocks_it():
 def test_going_back_to_the_timeline_drops_the_hand_edits():
     session = _session(_source() + "# mine\n")
 
-    assert session.edit("back_to_timeline", {}) == _source()
+    assert session.edit("back_to_timeline", {"drop": True}) == _source()
 
 
 def test_a_syntax_error_mid_keystroke_keeps_the_design_to_go_back_to():
@@ -163,7 +261,7 @@ def test_a_syntax_error_mid_keystroke_keeps_the_design_to_go_back_to():
     session.follow(PATH, _source().replace("class ", "clas "))
 
     assert session.mode == "locked"
-    assert session.edit("back_to_timeline", {}) == _source()
+    assert session.edit("back_to_timeline", {"drop": True}) == _source()
 
 
 @pytest.mark.parametrize(
@@ -199,6 +297,40 @@ def test_a_slider_drag_is_one_step_to_undo():
         session.follow(PATH, session.edit("set_parameter", data))
 
     assert session.edit("undo", {}) == _source("tenon_mortise")
+
+
+def test_expert_mode_is_the_code_and_going_back_takes_its_numbers_along():
+    before = _source("notched_t_butt")
+    session = _session(before)
+    session.edit("expert", {})
+    assert not session.active
+    assert session.edit("add_step", {"kind": "plane"}) is None
+
+    session.follow(PATH, _by_hand(before, ("mill_depth=20", "mill_depth=35")))
+    session.follow(PATH, session.edit("back_to_timeline", {}))
+
+    assert session.active
+    assert session.design["parameters"][0]["expression"] == "35"
+    assert session.edit("undo", {}) == before
+
+
+def test_looking_at_the_code_and_going_back_leaves_the_file_alone():
+    session = _session()
+
+    session.edit("expert", {})
+
+    assert session.edit("back_to_timeline", {}) is None
+    assert session.active
+
+
+def test_expert_mode_is_one_modules_own():
+    session = _session()
+    session.edit("expert", {})
+
+    session.follow("other.py", _source())
+    assert session.active
+    session.follow(PATH, _source())
+    assert not session.active
 
 
 # --- The bridge ------------------------------------------------------------------
@@ -356,7 +488,10 @@ def test_hand_edited_code_still_runs_with_the_timeline_locked(editor):
     assert not editor.bridge._viewport.by_role
     assert editor.until(_checked)
 
-    editor.act("back_to_timeline")
+    assert "no-code mode" in editor.act("back_to_timeline")["notice"]
+    assert editor.source.endswith("# mine\n")
+
+    editor.act("back_to_timeline", drop=True)
     assert editor.source == _source()
 
 
@@ -380,3 +515,32 @@ def test_a_joint_of_three_beams_is_drawn_on_its_own(editor):
     assert editor.run()["pushed"]
     assert editor.state["mode"] == "timeline"
     assert len(editor.bridge._viewport.pushed[-1].beams) == 3
+
+
+def test_expert_mode_is_the_codes_and_its_numbers_come_back(editor):
+    editor.source = _source("notched_t_butt")
+    editor.run()
+
+    editor.act("expert")
+    assert editor.wire.last("show_code")["path"] == str(editor.path)
+    assert editor.until(lambda state: state["expert"])["design"] is None
+
+    editor.source = _by_hand(editor.source, ("mill_depth=20", "mill_depth=35"))
+    editor.run()
+    assert editor.state["mode"] == "locked"
+    assert editor.act("back_to_timeline")["notice"] is None
+
+    assert "mill_depth=35" in editor.source
+    assert untouched(editor.source, design_in(editor.source))
+    assert editor.until(lambda state: state["design"])["design"]["parameters"][0]["expression"] == "35"
+
+
+def test_a_step_added_goes_on_the_beam_clicked_in_the_view(editor):
+    editor.run()
+
+    editor.act("beam", guid="cross")
+    assert editor.state["beam"] == "cross_beam"
+    editor.act("beam", guid="not a beam")
+    assert editor.state["beam"] == "cross_beam"
+    editor.act("beam", guid=None)
+    assert editor.state["beam"] is None

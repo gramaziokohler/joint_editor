@@ -128,6 +128,11 @@ export class ViewerPanel implements vscode.Disposable {
     server.onFrame = (bytes) => this.post({ type: "dispatch", bytes: exactBuffer(bytes) });
   }
 
+  /** The column it is open in, if it is. */
+  get column(): vscode.ViewColumn | undefined {
+    return this.panel?.viewColumn;
+  }
+
   /** Whether it is open, but behind the tab shown in `column`. */
   coveredIn(column: vscode.ViewColumn | undefined): boolean {
     return this.panel !== undefined && !this.panel.visible && this.panel.viewColumn === column;

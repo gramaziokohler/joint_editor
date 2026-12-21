@@ -113,13 +113,16 @@ def _move_parameter(design: dict, data: dict, _selected: str | None) -> None:
 
 
 def _add_step(design: dict, data: dict, selected: str | None) -> str:
-    """Add a step after the selected one, or where the timeline is rolled back to; answers its id."""
+    """Add a step after the selected one, or where the timeline is rolled back to; answers its id.
+
+    It works on the beam `data` names, if it is a kind that works on one.
+    """
     steps, marker = design["steps"], design.get("marker")
     if selected is not None and any(step["id"] == selected for step in steps):
         position = _index(design, selected) + 1
     else:
         position = len(steps) if marker is None else marker
-    step = new_step(data["kind"], design, position)
+    step = new_step(data["kind"], design, position, data.get("beam"))
     steps.insert(position, step)
     if marker is not None and position <= marker:
         design["marker"] = marker + 1
