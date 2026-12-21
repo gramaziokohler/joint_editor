@@ -30,6 +30,7 @@ from joint_editor.fixture import Fixture
 from joint_editor.fixture_file import only_timeline
 from joint_editor.fixture_file import own_fixtures
 from joint_editor.outline import outline
+from joint_editor.presets import preset_fixtures
 
 if TYPE_CHECKING:
     from joint_editor.fixture import NamedFixture
@@ -117,25 +118,42 @@ def _topologies(source: str) -> dict[str, str | None]:
     return {c.name: c.topology or next(filter(None, map(_imported_topology, c.bases)), None) for c in outline(source)}
 
 
+def _sharing(own: tuple[NamedFixture, ...], shipped: tuple[NamedFixture, ...]) -> tuple[NamedFixture, ...] | None:
+    """`shipped` with the module's parameters and Role Bindings; `None` where they cannot apply.
+
+    They are the joint's, so it is the same joint everywhere and only the
+    beams differ. Role Bindings for another number of beams than two leave
+    none that fit.
+    """
+    if not own:
+        return shipped
+    shared = own[0].fixture
+    if len(shared.role_bindings or shared.beams) != 2:  # noqa: PLR2004 - every shipped one has two beams
+        return None
+    return tuple(replace(named, fixture=replace(shared, beams=named.fixture.beams)) for named in shipped)
+
+
+def _stock_for(source: str) -> tuple[NamedFixture, ...]:
+    """The Stock Fixtures of the one topology the classes in `source` support; none if not one."""
+    known = set(filter(None, _topologies(source).values())) - {UNKNOWN}
+    return stock_fixtures(next(iter(known))) if len(known) == 1 else ()
+
+
 def fixtures_for(source: str, paired_path: str | Path) -> tuple[NamedFixture, ...]:
     """Every Fixture the joint in `source` is tried against: the module's own, then the stock ones.
 
-    The stock ones take the module's parameters and Role Bindings, so the
-    joint is the same one everywhere and only the beams differ. They are left
-    out where they cannot apply: a topology without any, or Role Bindings for
-    another number of beams.
+    The stock ones take the module's parameters and Role Bindings (`_sharing`),
+    and are left out where they cannot apply.
     """
     own = own_fixtures(paired_path)
-    known = set(filter(None, _topologies(source).values())) - {UNKNOWN}
-    stock = stock_fixtures(next(iter(known))) if len(known) == 1 else ()
-    if own:
-        shared = own[0].fixture
-        if len(shared.role_bindings or shared.beams) != 2:  # noqa: PLR2004 - every stock one has two beams
-            return own
-        stock = tuple(
-            replace(named, fixture=replace(shared, beams=named.fixture.beams)) for named in stock
-        )
-    return (*own, *stock)
+    return (*own, *(_sharing(own, _stock_for(source)) or ()))
+
+
+def trial_fixtures(source: str, paired_path: str | Path) -> tuple[NamedFixture, ...]:
+    """What the joint's trials run on (ADR-0025): every Fixture it is tried against, then the presets."""
+    own = own_fixtures(paired_path)
+    stock = _stock_for(source)
+    return (*own, *(_sharing(own, stock) or ()), *(_sharing(own, preset_fixtures(stock)) or ()))
 
 
 def choose_fixture(source: str, paired_path: str | Path, fallback: FixtureChoice | None = None) -> FixtureChoice:

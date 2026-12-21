@@ -16,6 +16,13 @@ _Avoid_: scene, setup, test case, model, assembly, parameter set
 A Fixture shipped with the tool, several per topology (L, T, X), which any Joint Module of that topology is tried on; the first is the one a module with no Fixture of its own opens on. Read-only: duplicating one makes it the module's own. They are chosen by the class's `SUPPORTED_TOPOLOGY`, with its Role Bindings always guessed. What lets opening a module be the whole setup.
 _Avoid_: default scenario, default fixture, sample
 
+**Preset**:
+One of the wider set of beam situations only Trials run on - sharper angles, slopes, a rolled beam, other sections - made from a topology's square Stock Fixture by a line of a table rather than written out (ADR-0025). Not on the strip, and not saved anywhere.
+
+**Trial**:
+One Run in the Trials grid: a Fixture or Preset, with the joint as it is or one parameter at its low or high. Run on request, never at a keystroke; green means it ran, not that the joint is right (ADR-0025).
+_Avoid_: test, validation, check (the strip's Fixtures are checked at every keystroke)
+
 **Starter**:
 A (Joint Module, Fixture) pair a new joint begins life as — the two cannot be shipped separately, since a module's `SUPPORTED_TOPOLOGY` has to agree with the beams it is run against. One per topology. For a topology with a Stock Fixture this pairing is no longer what makes the first Run work, only what gives the module a test fixture of its own.
 _Avoid_: template, boilerplate, scaffold, example

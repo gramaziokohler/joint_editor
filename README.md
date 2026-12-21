@@ -151,6 +151,22 @@ and sections; it is saved in `my_joint.fixture.json`.
 Dragging a beam in the view only moves it out of the way. The joint stays as it
 is until you press *reset*.
 
+### Trials
+
+The flask beside the Fixtures opens **Trials**. *Run trials* runs the joint on
+every Fixture and on about twenty more situations - sharper angles, slopes
+either way, a slope and an angle together, a beam rolled about its axis, other
+sections - with each parameter at its low and its high, one at a time. The low
+and high are the parameter's min and max when the timeline gives it a range,
+otherwise half and one and a half times its value. The grid fills in as they
+run; a red cell says why when you point at it, and clicking a cell draws the
+joint there until you pick a Fixture again or press *Back*. Change the code and
+the trials stop: run them again. Green means it ran; whether it is a good joint
+there is still yours to see.
+[ADR-0025](docs/adr/0025-trials-run-the-joint-on-more-situations-at-each-parameters-ends.md)
+has the details; the situations are the table in
+[presets.py](src/joint_editor/presets.py).
+
 ### The live loop
 
 To get the live loop instead, open **this repo's root folder** in VS Code and

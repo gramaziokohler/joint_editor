@@ -24,7 +24,7 @@
 
     <section ref="dock" class="jd-theme jd-dock">
       <div class="jd-dock-head">
-        <FixtureStrip v-if="bridge.fixtures.list.length" :fixtures="bridge.fixtures" />
+        <FixtureStrip v-if="bridge.fixtures.list.length" :fixtures="bridge.fixtures" :trials="bridge.trials" />
         <div class="jd-modes" role="radiogroup" aria-label="Mode">
           <button type="button" role="radio" class="jd-fixture" :aria-checked="noCode" :disabled="bridge.mode === 'code'" :title="noCodeHelp" @click="toNoCode">No-code</button>
           <button type="button" role="radio" class="jd-fixture" :aria-checked="!noCode" title="Work on the joint's code" @click="toExpert">Expert</button>

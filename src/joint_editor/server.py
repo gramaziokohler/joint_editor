@@ -133,6 +133,7 @@ from compas.colors import Color
 
 from joint_editor import fixture_file
 from joint_editor import logs
+from joint_editor import trials
 from joint_editor.environment import compas_timber_origin
 from joint_editor.fixture import BeamSpec
 from joint_editor.fixture import Fixture
@@ -156,6 +157,7 @@ from joint_editor.stock import FixtureChoice
 from joint_editor.stock import choose_fixture
 from joint_editor.stock import fixtures_for
 from joint_editor.stock import stock_fixtures
+from joint_editor.stock import trial_fixtures
 from joint_editor.timeline.edits import WITH_TWO_BEAMS
 from joint_editor.timeline.edits import EditError
 from joint_editor.timeline.session import TIMELINE
@@ -190,6 +192,17 @@ LIVE_LOOP_TIMEOUT = 2.0
 def _with_newlines(source: str) -> str:
     """`source` with the line endings everything here writes, whatever the file's are."""
     return source.replace("\r\n", "\n")
+
+
+# How often a run of trials says how far it has got.
+TRIALS_SEND_SECONDS = 0.3
+# Submitted to stop a run of trials: anything newer makes the running one give up.
+TRIALS_STOP = "stop"
+
+
+def _no_trials() -> dict:
+    """The trials state before any have run."""
+    return {"status": "idle", "done": 0, "total": 0, "rows": [], "columns": [], "cells": {}}
 
 
 def _drawn_beams(design: dict, fixtures: tuple[NamedFixture, ...]) -> NamedFixture | None:
@@ -431,6 +444,15 @@ class Bridge:
         # must not cost the live loop its warm one, at every keystroke.
         self._checker = Worker(timeout=LIVE_LOOP_TIMEOUT)
         self._checks = KnobRuns(self._check_all)
+        # Trials (ADR-0025): on request, on a Worker of their own again, so a
+        # long run of them holds up neither the live loop nor the strip.
+        self._run_params: tuple = ()
+        self._trials: dict = _no_trials()
+        self._trial_fixtures: tuple[NamedFixture, ...] = ()
+        self._trial_columns: tuple[trials.Column, ...] = ()
+        self._trial_view: tuple[str, str] | None = None
+        self._trialer = Worker(timeout=LIVE_LOOP_TIMEOUT)
+        self._trial_runs = KnobRuns(self._run_trials)
         # `Viewport.show()` blocks forever if it spawned the server (it runs
         # the poll loop that keeps the background websocket thread alive);
         # this bridge's own stdio loop is what keeps the process alive
@@ -584,8 +606,10 @@ class Bridge:
         logger.info("bridge closing")
         self._knob_runs.close()
         self._checks.close()
+        self._trial_runs.close()
         self._worker.close()
         self._checker.close()
+        self._trialer.close()
 
     # ---- Runs ---------------------------------------------------------------------------------
 
@@ -644,6 +668,7 @@ class Bridge:
                 params = () if self._timeline.active else result.params
                 self._panel.show_params(params, unsaved=len(self._param_overrides))
                 self._roles = [beam.role for beam in result.beams]
+                self._run_params = result.params
                 # Against the Probe this Run was given, not the one the
                 # cursor is on now: the cursor may have moved on while the
                 # Run was in flight, and that move has a Run of its own
@@ -696,9 +721,12 @@ class Bridge:
             self._param_module, self._param_overrides = module_path, {}
         if self._timeline.active:
             # Its parameters are the timeline's to say, and are in the module already.
-            return replace(fixture, params={}), []
-        if self._param_overrides:
+            fixture = replace(fixture, params={})
+        elif self._param_overrides:
             fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
+        viewed = self._viewed_trial()
+        if viewed is not None:
+            fixture = replace(fixture, params={**fixture.params, **viewed[1].params})
         return fixture, []
 
     def _choose_fixture(self, module_path: str, source: str, fixture_path: str) -> FixtureChoice:
@@ -708,16 +736,15 @@ class Bridge:
         if choice is last:
             return choice  # mid-keystroke: nothing about it can be read, and nothing has changed
         wanted = self._chosen.get(module_path)
-        offered = fixtures_for(source, fixture_path)
-        design = self._timeline.design
-        drawn = None if design is None else _drawn_beams(design, offered)
-        if drawn is not None:
-            offered = (*offered, drawn)
-        if design is not None and (self._timeline.mode == TIMELINE or not offered):
-            # Three beams or more have no Stock Fixture: two that do, and the rest made up.
-            pair = f"TOPO_{WITH_TWO_BEAMS.get(design['topology'], 'T')}"
-            offered = tuple(_for_roles(one, design["roles"]) for one in offered or stock_fixtures(pair))
+        offered, drawn = self._for_design(fixtures_for(source, fixture_path))
         self._fixtures = offered
+        viewed = self._viewed_trial()
+        if viewed is not None:
+            named, column = viewed
+            (named, *_), _ = self._for_design((named,))  # a beam may have been added since the trials ran
+            where = "own" if named.own else "preset" if named.preset else "stock"
+            shown = "" if column.id == trials.AS_IS else f" \u00b7 {column.label}"
+            return FixtureChoice(named.fixture, f"trial \u00b7 {where} \u00b7 {named.name}{shown}")
         if not offered:
             return choice
         named = next((one for one in offered if one.id == wanted), offered[0])
@@ -728,6 +755,20 @@ class Bridge:
             where = "timeline"
         unnamed = named.own and named.name == fixture_file.UNNAMED
         return FixtureChoice(named.fixture, where if unnamed else f"{where} \u00b7 {named.name}")
+
+    def _for_design(self, offered: tuple[NamedFixture, ...]) -> tuple[tuple[NamedFixture, ...], NamedFixture | None]:
+        """`offered` as the open timeline needs them, a beam for each role; and the one its design has drawn, if any."""
+        design = self._timeline.design
+        if design is None:
+            return offered, None
+        drawn = _drawn_beams(design, offered)
+        if drawn is not None:
+            offered = (*offered, drawn)
+        if self._timeline.mode == TIMELINE or not offered:
+            # Three beams or more have no Stock Fixture: two that do, and the rest made up.
+            pair = f"TOPO_{WITH_TWO_BEAMS.get(design['topology'], 'T')}"
+            offered = tuple(_for_roles(one, design["roles"]) for one in offered or stock_fixtures(pair))
+        return offered, drawn
 
     # ---- Fixtures, all of them (ADR-0019) -----------------------------------------------------
 
@@ -784,6 +825,7 @@ class Bridge:
             return
         if action == "fixture":
             self._chosen[module_path] = data["id"]
+            self._trial_view = None  # back on the strip
         else:
             named = next((one for one in self._fixtures if one.id == self._chosen.get(module_path)), None)
             if named is None:
@@ -805,6 +847,121 @@ class Bridge:
         self._last_choice.pop(module_path, None)
         self._knob_runs.submit(self._source)
 
+    # ---- Trials (ADR-0025) ----------------------------------------------------------------------
+
+    def _trial_action(self, action: str, data: dict) -> None:
+        """Start trials, stop them, or draw one of them."""
+        if action == "trials_run":
+            self._start_trials()
+        elif action == "trials_stop":
+            self._trials = {
+                **self._trials,
+                "status": "stopped" if self._trials["status"] == "running" else self._trials["status"],
+            }
+            self._trial_runs.submit(TRIALS_STOP)
+            self._send_timeline()
+        elif action == "trials_view":
+            row, column = str(data["row"]), str(data["column"])
+            if not any(named.id == row for named in self._trial_fixtures) or not any(
+                c.id == column for c in self._trial_columns
+            ):
+                message = "that trial is not in the grid any more: run them again"
+                raise ValueError(message)
+            self._trial_view = (row, column)
+            self._rerun()
+        elif action == "trials_back":
+            self._trial_view = None
+            self._rerun()
+        else:
+            message = f"unknown action {action!r}"
+            raise ValueError(message)
+
+    def _rerun(self) -> None:
+        """Run the open module again, as it is, on whatever it is to be drawn on now."""
+        if self._module_path is not None:
+            self._last_choice.pop(self._module_path, None)
+        if self._source is not None:
+            self._knob_runs.submit(self._source)
+        self._send_timeline()
+
+    def _viewed_trial(self) -> tuple[NamedFixture, trials.Column] | None:
+        """The trial being drawn instead of a Fixture from the strip, if one is."""
+        if self._trial_view is None:
+            return None
+        row, column = self._trial_view
+        named = next((one for one in self._trial_fixtures if one.id == row), None)
+        found = next((one for one in self._trial_columns if one.id == column), None)
+        return None if named is None or found is None else (named, found)
+
+    def _trial_params(self) -> tuple[trials.TrialParam, ...]:
+        """What trials can move: a timeline's exposed parameters, or the ones the last Run reported."""
+        design = self._timeline.design
+        if self._timeline.active and design is not None:
+            return trials.from_design(design)
+        return trials.from_run(self._run_params)
+
+    def _start_trials(self) -> None:
+        """Plan the grid for the module as it is now, and set it running in the background."""
+        module_path, source, fixture_path = self._module_path, self._source, self._fixture_path
+        if module_path is None or source is None or fixture_path is None:
+            message = "open a Joint Module to try it"
+            raise ValueError(message)
+        rows, _ = self._for_design(trial_fixtures(source, fixture_path))
+        if not rows:
+            message = "there are no Fixtures to try this joint on"
+            raise ValueError(message)
+        params = self._trial_params()
+        columns = trials.columns(params)
+        self._trial_fixtures, self._trial_columns = rows, columns
+        self._trials = {
+            "status": "running",
+            "done": 0,
+            "total": len(rows) * len(columns),
+            "rows": [
+                {
+                    "id": named.id,
+                    "name": named.name,
+                    "kind": "own" if named.own else "preset" if named.preset else "stock",
+                }
+                for named in rows
+            ],
+            "columns": [{"id": column.id, "label": column.label} for column in columns],
+            "cells": {},
+        }
+        self._send_timeline()
+        overrides = {} if self._timeline.active else self._param_overrides.copy()
+        self._trial_runs.submit((source, module_path, rows, columns, overrides))
+
+    def _run_trials(self, wanted: tuple | str) -> None:
+        """Every trial in the grid, one after another, given up when the code changes or another run is asked."""
+        if wanted == TRIALS_STOP:
+            return  # whatever was running has seen `superseded` and given up
+        source, module_path, rows, columns, overrides = wanted
+        cells: dict[str, dict[str, dict]] = {}
+        last_sent = time.monotonic()
+        for named in rows:
+            base = named.fixture if not self._timeline.active else replace(named.fixture, params={})
+            for column in columns:
+                if self._trial_runs.superseded:
+                    return
+                if self._source != source:
+                    self._trials = {**self._trials, "status": "stale", "cells": cells}
+                    self._send_timeline()
+                    return
+                fixture = replace(base, params={**base.params, **overrides, **column.params})
+                problem = self._trialer.check(source, fixture, filename=module_path)
+                cells.setdefault(named.id, {})[column.id] = {
+                    "status": "ok" if problem is None else "error",
+                    "message": problem,
+                }
+                done = sum(len(row) for row in cells.values())
+                self._trials = {**self._trials, "done": done, "cells": cells}
+                if time.monotonic() - last_sent > TRIALS_SEND_SECONDS:
+                    last_sent = time.monotonic()
+                    self._send_timeline()
+        self._trials = {**self._trials, "status": "done", "cells": cells}
+        self._send_timeline()
+
     # ---- The timeline (ADR-0020) ----------------------------------------------------------------
 
     def handle_timeline(self, request: dict) -> dict:
@@ -813,6 +970,8 @@ class Bridge:
         try:
             if action.startswith("fixture"):
                 self._change_fixture(action, data)
+            elif action.startswith("trials"):
+                self._trial_action(action, data)
             elif handles(action):
                 self._edit_timeline(action, data)
             elif action == "select":
@@ -971,6 +1130,7 @@ class Bridge:
             "module": Path(self._module_path).name if self._module_path else None,
             "view": self._view.state if self._view is not None and self._timeline.active else None,
             "fixtures": self._fixtures_state(),
+            "trials": {**self._trials, "viewing": None if self._trial_view is None else list(self._trial_view)},
         }
         self._wire.send({"event": "timeline", "state": state})
 

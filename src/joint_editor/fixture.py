@@ -77,17 +77,19 @@ class NamedFixture:
     """One of the Fixtures a joint is tried against (ADR-0019).
 
     `own` is whether it is in the module's Fixture file, and so the
-    developer's to change; the others ship with the tool.
+    developer's to change; the others ship with the tool. `preset` is
+    one of the wider set only trials use (ADR-0025), not one the strip shows.
     """
 
     name: str
     fixture: Fixture
     own: bool = False
+    preset: bool = False
 
     @property
     def id(self) -> str:
         """What tells it apart from every other one offered: an own and a shipped one may share a name."""
-        return f"{'own' if self.own else 'stock'}:{self.name}"
+        return f"{'own' if self.own else 'preset' if self.preset else 'stock'}:{self.name}"
 
 
 @dataclass(frozen=True)

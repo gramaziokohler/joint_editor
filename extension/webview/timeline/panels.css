@@ -328,3 +328,98 @@
   background: none;
   opacity: 0.75;
 }
+
+/* Trials (ADR-0025): a grid of Fixtures by parameter values, opening where the Fixture form does. */
+.jd-trials {
+  position: fixed;
+  z-index: 1103;
+  right: 12px;
+  bottom: calc(42px + var(--je-dock, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* As wide as the grid needs, so a joint with one parameter gets a narrow panel. */
+  width: fit-content;
+  min-width: 300px;
+  max-width: min(460px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
+  border: 1px solid var(--je-border);
+  border-radius: 8px;
+  background: var(--je-surface);
+  padding: 10px;
+  font-size: 12px;
+  box-shadow: var(--je-shadow);
+}
+
+.jd-trials .jd-banner {
+  border: 1px solid var(--je-border);
+  border-radius: 5px;
+}
+
+.jd-trials-count {
+  color: var(--je-muted);
+}
+
+.jd-trials-scroll {
+  min-height: 0;
+  overflow: auto;
+}
+
+.jd-trials-table {
+  border-collapse: collapse;
+}
+
+.jd-trials-table th {
+  position: sticky;
+  background: var(--je-surface);
+  padding: 2px 6px;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.jd-trials-table thead th {
+  top: 0;
+  z-index: 1;
+  color: var(--je-muted);
+}
+
+.jd-trials-table tbody th {
+  left: 0;
+  text-align: left;
+}
+
+.jd-trials-table td {
+  padding: 0;
+  text-align: center;
+}
+
+.jd-trial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.jd-trial:hover:not(:disabled) {
+  background: var(--je-control);
+}
+
+.jd-trial[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--je-text);
+}
+
+.jd-trial:disabled {
+  cursor: default;
+}
+
+.jd-trials-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--je-muted);
+}
