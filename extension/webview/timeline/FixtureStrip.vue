@@ -17,8 +17,14 @@
       </button>
     </div>
     <button class="jd-tool" title="Duplicate this Fixture, to change the copy" :disabled="!form" @click="duplicate"><Copy class="size-4" /></button>
-    <button class="jd-tool" :aria-expanded="open" title="This Fixture's beams" :disabled="!form" @click="open = !open"><SlidersHorizontal class="size-4" /></button>
+    <button class="jd-tool" :aria-expanded="open" title="This Fixture's beams" :disabled="!form" @click="toggle('form')"><SlidersHorizontal class="size-4" /></button>
+    <button class="jd-tool" :aria-expanded="trialsOpen" title="Trials: the joint on many more situations, at each parameter's low and high" @click="toggle('trials')">
+      <FlaskConical class="size-4" />
+      <span v-if="trials.status === 'running'">{{ trials.done }}/{{ trials.total }}</span>
+    </button>
   </div>
+
+  <TrialsGrid v-if="trialsOpen" :trials="trials" @close="trialsOpen = false" />
 
   <div v-if="open && form" class="jd-theme jd-fixture-form" role="dialog" aria-label="Fixture">
     <div v-if="form.own" class="jd-row">
@@ -53,14 +59,23 @@
 <script setup lang="ts">
 /** The Fixtures the joint is tried against (ADR-0019): how it came out on each, the one it is
  * drawn on, and the beams of that one. They are there for hand-written joints too. */
-import { Copy, SlidersHorizontal, Trash2 } from "lucide-vue-next";
+import { Copy, FlaskConical, SlidersHorizontal, Trash2 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 
 import { designer, send, type BridgeState, type FixtureRow } from "./state";
 import TextField from "./TextField.vue";
+import TrialsGrid from "./TrialsGrid.vue";
 
-const props = defineProps<{ fixtures: BridgeState["fixtures"] }>();
+const props = defineProps<{ fixtures: BridgeState["fixtures"]; trials: BridgeState["trials"] }>();
 const open = ref(false);
+const trialsOpen = ref(false);
+
+/** The form and the trials share the corner they open in: one at a time. */
+function toggle(which: "form" | "trials") {
+  const opening = which === "form" ? !open.value : !trialsOpen.value;
+  open.value = which === "form" && opening;
+  trialsOpen.value = which === "trials" && opening;
+}
 const form = computed(() => props.fixtures.form);
 const chosen = computed(() => props.fixtures.list.find((row) => row.id === props.fixtures.chosen));
 
@@ -79,6 +94,7 @@ function tooltip(row: FixtureRow) {
 async function duplicate() {
   await send("fixture_copy");
   open.value = true;
+  trialsOpen.value = false;
 }
 
 function set(field: string, text: string, index?: number) {

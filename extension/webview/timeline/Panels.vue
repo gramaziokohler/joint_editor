@@ -23,7 +23,7 @@
     </aside>
 
     <section ref="dock" class="jd-theme jd-dock">
-      <FixtureStrip v-if="bridge.fixtures.list.length" :fixtures="bridge.fixtures" />
+      <FixtureStrip v-if="bridge.fixtures.list.length" :fixtures="bridge.fixtures" :trials="bridge.trials" />
       <div v-if="designer.notice" class="jd-banner jd-banner-bad" role="alert">
         <span>{{ designer.notice }}</span>
         <button class="jd-tool" title="Dismiss" @click="designer.notice = null"><X class="size-4" /></button>

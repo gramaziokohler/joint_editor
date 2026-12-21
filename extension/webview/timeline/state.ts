@@ -99,6 +99,27 @@ export interface FixtureForm {
   beams: { role: string; width: number; height: number }[];
 }
 
+/** One trial: a Fixture at one column, and how the joint came out there (ADR-0021). */
+export interface TrialCell {
+  status: "ok" | "error";
+  message: string | null;
+}
+
+/** The joint run on every Fixture and preset, at each parameter's low and high (ADR-0021). */
+export interface Trials {
+  /** "stale": the code changed while they ran, so what is there is of other code */
+  status: "idle" | "running" | "done" | "stale" | "stopped";
+  done: number;
+  total: number;
+  rows: { id: string; name: string; kind: "own" | "stock" | "preset" }[];
+  /** The joint as it is first, then one parameter moved at a time */
+  columns: { id: string; label: string }[];
+  /** row id -> column id -> how it came out */
+  cells: Record<string, Record<string, TrialCell>>;
+  /** The trial drawn in the view instead of a Fixture of the strip: [row id, column id] */
+  viewing: [string, string] | null;
+}
+
 /** What the bridge sends after each Run and each action (`timeline` in joint_editor.server). */
 export interface BridgeState {
   /** A timeline, one changed by hand since, or code that never had one (ADR-0020) */
@@ -110,6 +131,7 @@ export interface BridgeState {
   canRedo: boolean;
   view: Omit<DesignerState, "design" | "selected" | "canUndo" | "canRedo"> | null;
   fixtures: { list: FixtureRow[]; chosen: string | null; form: FixtureForm | null };
+  trials: Trials;
 }
 
 /** What the timeline's panels draw: the design, and what it came to on the Fixture. */
