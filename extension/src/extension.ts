@@ -37,9 +37,9 @@ const BUILD = __JOINT_EDITOR_BUILD__;
 let jointModules: JointModules;
 let managed: ManagedEnvironment;
 let workspaceState: vscode.Memento;
-// Asked at most once a session whether to select the Managed Environment as
-// the workspace interpreter, and never again once declined for good.
-let interpreterOffered = false;
+// Whether to select the Managed Environment as the workspace interpreter is
+// settled once a session, and never again once undone or declined for good.
+let interpreterChecked = false;
 const INTERPRETER_OFFER_KEY = "jointEditor.interpreterOffer";
 let managedFailureShown = false;
 let extensionUri: vscode.Uri;
@@ -128,7 +128,6 @@ async function pythonForRuns(resource: vscode.Uri): Promise<{ pythonPath: string
       void reportManagedFailure(error as Error);
       throw error;
     }
-    void offerAsInterpreter(resource, pythonPath);
     return { pythonPath, isManaged: true };
   }
 
@@ -192,6 +191,11 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   log.info("bridge ready");
   showOrigin(started.origin, isManaged ? undefined : pythonPath);
   bridge = started;
+  if (isManaged) {
+    // Once a module is open, not when its interpreter is first asked for: a new joint's
+    // dialogs would cover what this says.
+    void selectManaged(resource, pythonPath);
+  }
   return started;
 }
 
@@ -242,9 +246,41 @@ async function reportManagedFailure(error: Error, askedFor = false): Promise<voi
   if (picked === "Retry") {
     managedFailureShown = false;
     managed.forgetFailure();
-    rerunActive();
+    // A Run retries the build only if a Joint Module is open, which a command does not need.
+    if (askedFor) {
+      await installEnvironment();
+    } else {
+      rerunActive();
+    }
   } else if (picked === "Show Log") {
     log.show();
+  }
+}
+
+/** Builds the Managed Environment now, rather than when the first Joint Module needs it. */
+async function installEnvironment(): Promise<void> {
+  const already = managed.pythonIfReady() !== undefined;
+  managed.forgetFailure();
+  let pythonPath: string;
+  try {
+    pythonPath = await managed.ensure();
+  } catch (error) {
+    void reportManagedFailure(error as Error, true);
+    return;
+  }
+  const resource = vscode.workspace.workspaceFolders?.[0]?.uri;
+  const isCustom = vscode.workspace.getConfiguration("jointEditor", resource).get<string>("environment") === "custom";
+  void vscode.window.showInformationMessage(
+    (already
+      ? 'Joint Editor\'s Python environment is already installed. "Rebuild Its Python Environment" starts it over.'
+      : "Joint Editor's Python environment is installed.") +
+      (isCustom ? ' Joint Modules here do not use it: jointEditor.environment is set to "custom".' : ""),
+  );
+  if (resource && !isCustom) {
+    void selectManaged(resource, pythonPath);
+  }
+  if (!already) {
+    rerunActive();
   }
 }
 
@@ -285,47 +321,64 @@ async function reportCustomInterpreter(state: "missing-package" | "unusable", py
 }
 
 /**
- * Offers, once, to make the Managed Environment the workspace's selected
- * interpreter - but only where the selected one cannot find `compas_timber`,
- * which is when Pylance leaves the developer's joint covered in unresolved
- * imports while it runs fine. A `compas_timber` developer whose interpreter
- * has their own checkout is never asked to give it up.
+ * Makes the Managed Environment the workspace's selected interpreter - but
+ * only where the selected one cannot find `compas_timber`, which is when
+ * Pylance leaves the developer's joint covered in unresolved imports while it
+ * runs fine. A `compas_timber` developer whose interpreter has their own
+ * checkout keeps it, and Undo is remembered for the workspace.
  */
-async function offerAsInterpreter(resource: vscode.Uri, managedPython: string): Promise<void> {
-  if (interpreterOffered || workspaceState.get(INTERPRETER_OFFER_KEY) === "never") {
+async function selectManaged(resource: vscode.Uri, managedPython: string): Promise<void> {
+  if (interpreterChecked || workspaceState.get(INTERPRETER_OFFER_KEY) === "never") {
     return;
   }
-  interpreterOffered = true;
-  const selected = await selectedInterpreter(resource);
-  if (selected === managedPython || (await findsCompasTimber(selected, log))) {
+  interpreterChecked = true;
+  const before = await selectedInterpreter(resource);
+  if (before === managedPython || (await findsCompasTimber(before, log))) {
     return;
   }
+  // With no folder open the selection is not the workspace's but VS Code's own, so that is asked.
+  if (!vscode.workspace.getWorkspaceFolder(resource)) {
+    const picked = await vscode.window.showInformationMessage(
+      "The interpreter VS Code has selected has no compas_timber, so the imports in a Joint Module will not " +
+        "resolve in the editor. Select Joint Editor's Python environment instead?",
+      "Select It",
+      "Not Now",
+      "Don't Ask Again",
+    );
+    if (picked === "Don't Ask Again") {
+      await workspaceState.update(INTERPRETER_OFFER_KEY, "never");
+    }
+    if (picked !== "Select It") {
+      return;
+    }
+  }
+  try {
+    await selectInterpreter(managedPython, resource);
+  } catch (error) {
+    log.warn(`selecting ${managedPython} failed: ${(error as Error).message}`);
+  }
+  const now = await selectedInterpreter(resource);
+  if (now !== managedPython && !(await findsCompasTimber(now, log))) {
+    log.warn(`selecting ${managedPython} did not take; the selected interpreter is still ${now}`);
+    void vscode.window.showWarningMessage(
+      `Joint Editor could not select its environment. Run "Python: Select Interpreter", choose ` +
+        `"Enter interpreter path…" and paste ${managedPython}`,
+    );
+    return;
+  }
+  log.info(`selected the managed environment's interpreter, ${managedPython}, in place of ${before}`);
   const picked = await vscode.window.showInformationMessage(
-    "Joint Editor runs your joints in its own Python environment. The interpreter VS Code has selected has no " +
-      "compas_timber, so the imports in a Joint Module will not resolve in the editor. Select Joint Editor's " +
-      "environment for this workspace?",
-    "Select It",
-    "Not Now",
-    "Don't Ask Again",
+    "Joint Editor selected its Python environment, so that the imports in your joints resolve in the editor.",
+    "Undo",
   );
-  if (picked === "Select It") {
-    try {
-      await selectInterpreter(managedPython, resource);
-    } catch (error) {
-      log.warn(`selecting ${managedPython} failed: ${(error as Error).message}`);
-    }
-    const now = await selectedInterpreter(resource);
-    if (now === managedPython || (await findsCompasTimber(now, log))) {
-      log.info(`selected the managed environment's interpreter, ${managedPython}`);
-    } else {
-      log.warn(`selecting ${managedPython} did not take; the selected interpreter is still ${now}`);
-      void vscode.window.showWarningMessage(
-        `Joint Editor could not select its environment. Run "Python: Select Interpreter", choose ` +
-          `"Enter interpreter path…" and paste ${managedPython}`,
-      );
-    }
-  } else if (picked === "Don't Ask Again") {
+  if (picked === "Undo") {
     await workspaceState.update(INTERPRETER_OFFER_KEY, "never");
+    try {
+      await selectInterpreter(before, resource);
+    } catch (error) {
+      log.warn(`going back to ${before} failed: ${(error as Error).message}`);
+      void vscode.window.showWarningMessage(`Joint Editor could not go back to ${before}: ${(error as Error).message}`);
+    }
   }
 }
 
@@ -382,8 +435,14 @@ async function askWhere(title: string): Promise<vscode.Uri | undefined> {
 /** Asks which of the timeline's templates to start from; the list is the Python side's. */
 async function pickTemplate(): Promise<string | undefined> {
   const resource = vscode.window.activeTextEditor?.document.uri ?? vscode.workspace.workspaceFolders?.[0]?.uri;
-  const items = pythonForRuns(resource ?? extensionUri).then(async ({ pythonPath }) => {
-    const { code, stdout, stderr } = await runCli(pythonPath, ["templates"], undefined);
+  let pythonPath: string;
+  try {
+    // Before the picker, not in it: it closes when anything else takes the focus, and a first build takes minutes.
+    ({ pythonPath } = await pythonForRuns(resource ?? extensionUri));
+  } catch {
+    return undefined; // already reported
+  }
+  const items = runCli(pythonPath, ["templates"], undefined).then(({ code, stdout, stderr }) => {
     if (code !== 0) {
       throw new Error(stderr.trim() || `exited with code ${code}`);
     }
@@ -391,14 +450,14 @@ async function pickTemplate(): Promise<string | undefined> {
   });
   try {
     const picked = await vscode.window.showQuickPick(items, {
-      title: "Joint Editor: New Joint on the Timeline",
+      title: "Joint Editor: New Joint from Catalogue",
       placeHolder: "What to start from; every step of it can be changed",
       matchOnDetail: true,
     });
     return picked?.key;
   } catch (error) {
     log.warn(`no templates: ${(error as Error).message}`);
-    return undefined; // what is wrong with the interpreter has been reported already
+    return undefined;
   }
 }
 
@@ -888,6 +947,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   context.subscriptions.push(
+    vscode.commands.registerCommand("jointEditor.installEnvironment", installEnvironment),
     vscode.commands.registerCommand("jointEditor.rebuildEnvironment", async () => {
       // Its interpreter is about to be deleted out from under it.
       restartBridge();
@@ -920,7 +980,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("jointEditor.newTimelineJoint", async () => {
       const template = await pickTemplate();
-      const target = template && (await askWhere("Joint Editor: New Joint on the Timeline"));
+      const target = template && (await askWhere("Joint Editor: New Joint from Catalogue"));
       if (target) {
         await newJointAt(target, template);
       }

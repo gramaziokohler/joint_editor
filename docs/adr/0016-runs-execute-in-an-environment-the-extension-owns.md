@@ -15,7 +15,7 @@ There are two **Environments** a Worker can run in, and the developer always see
 
 **Which `compas_timber` the Worker imports is always shown** - version, where it imports from, whether that is an editable install, a git checkout or a release - in a status bar item and in the Panel. Reported by the Python side, which is the only side that can know.
 
-**In the Managed mode, the extension offers to select the Managed Environment as the workspace interpreter**, once. Completion, go-to-definition and the `debug` import are Pylance's, and Pylance reads the selected interpreter; if that has no `compas_timber`, the module the developer is editing is covered in unresolved imports while it runs fine. The two have to agree.
+**In the Managed mode, the extension selects the Managed Environment as the workspace interpreter** where the selected one has no `compas_timber`. Completion, go-to-definition and the `debug` import are Pylance's, and Pylance reads the selected interpreter; if that has no `compas_timber`, the module the developer is editing is covered in unresolved imports while it runs fine. The two have to agree. This was an offer at first, and a notification that is gone after ten seconds left most workspaces without it; now it is done, with an Undo that is remembered. Only with no folder open, where the selection is all of VS Code's, is it still asked.
 
 ### Considered and rejected
 
@@ -25,7 +25,7 @@ There are two **Environments** a Worker can run in, and the developer always see
 ## Consequences
 
 - Supersedes ADR-0005's "inherit the interpreter selected in VS Code". The three-part seam itself stands.
-- A first activation needs the network and a few minutes. Offline first use is not supported.
+- A first activation needs the network and a few minutes. Offline first use is not supported, unless **Joint Editor: Install Its Python Environment** was run beforehand.
 - The extension needs uv, and fetches it on first run rather than shipping it, so one `.vsix` serves every platform: a pinned release, checked against checksums recorded in the extension rather than ones downloaded beside it. Never the uv on PATH, which would make the environment depend on what else is installed.
 - A new `compas_timber` release reaches Managed users through an extension release.
 - In the Custom mode the bridge and the Worker can hold different versions of `compas`. Whatever crosses between them has to be data rather than pickled objects of a version the other side may not have.

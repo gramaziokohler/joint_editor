@@ -28,6 +28,8 @@ import { ensureUv } from "./uv";
 
 const READY_MARKER = ".joint-editor-ready";
 const CURRENT = "current";
+// What VS Code and a terminal call it: otherwise the name of its folder, a hash or `current`.
+const NAME = "joint-editor";
 
 // Another window building the same environment holds this; how long before
 // a lock left by a window that died mid-build is taken over.
@@ -49,7 +51,7 @@ function readBundle(extensionUri: vscode.Uri): Bundle | undefined {
   if (!fs.existsSync(requirements) || !fs.existsSync(manifest) || wheels.length === 0) {
     return undefined;
   }
-  const hash = crypto.createHash("sha256");
+  const hash = crypto.createHash("sha256").update(NAME);
   for (const file of [requirements, manifest, ...wheels]) {
     hash.update(fs.readFileSync(file));
   }
@@ -207,7 +209,7 @@ export class ManagedEnvironment {
       fs.rmSync(environment, { recursive: true, force: true });
 
       report(`fetching Python ${bundle.python}`);
-      await this.uv(uv, ["venv", "--no-config", "--python", bundle.python, environment]);
+      await this.uv(uv, ["venv", "--no-config", "--prompt", NAME, "--python", bundle.python, environment]);
       const python = pythonIn(environment);
 
       // Bytecode now rather than on first import: otherwise the first bridge

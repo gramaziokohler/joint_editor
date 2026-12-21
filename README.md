@@ -110,7 +110,7 @@ module goes, and it opens with its first Run already on screen.
 
 ### Starting on the timeline
 
-**Joint Editor: New Joint on the Timeline** asks for a joint to start from (a
+**Joint Editor: New Joint from Catalogue** asks for a joint to start from (a
 butt, a lap, a tenon…) and where to put it. The joint opens with its steps
 under the 3D view. Select one to change it, press **+** to add one, drag a
 parameter's slider; the Python file beside it is written for you, and the
@@ -211,8 +211,10 @@ viewport's Panel — always say which `compas_timber` that means
 
 - **Managed** (the default). Joint Editor's own, built on first use with a
   pinned `compas_timber`. Nothing to install. If the interpreter VS Code has
-  selected can't find `compas_timber`, the extension offers once to select
-  this one instead, so the imports in your module resolve in the editor too.
+  selected can't find `compas_timber`, the extension selects this one for the
+  workspace instead, so the imports in your module resolve in the editor too.
+  VS Code shows it as `joint-editor`; **Undo** in the notification goes back, and
+  is remembered. With no folder open, it asks first.
 - **Custom**. An interpreter of yours — typically one with an editable
   `compas_timber` you are changing alongside the joint:
 
@@ -236,6 +238,8 @@ processings, say) needs it on the path in either environment:
 "jointEditor.extraPaths": ["${workspaceFolder}/my_lib/src"]
 ```
 
+**Joint Editor: Install Its Python Environment** builds the managed one ahead of
+time, so the first Joint Module you open doesn't wait for it.
 **Joint Editor: Rebuild Its Python Environment** starts the managed one over,
 if it ever gets into a state you don't trust. The F5 setup below uses a Custom
 Environment, so that what runs is this repo's editable `joint_editor` rather
@@ -338,7 +342,8 @@ The Python half travels too. The first time you open a Joint Module, the
 extension builds its own Python environment with [uv](https://docs.astral.sh/uv/)
 — fetching uv itself, and Python if it has to — from the wheels and the pinned
 requirements inside the archive. That takes the network and a few minutes
-once; after that it is reused, and only rebuilt when an update changes what is
+once — run **Joint Editor: Install Its Python Environment** to get it over with
+right after installing; after that it is reused, and only rebuilt when an update changes what is
 pinned. `compas_timber` in it is the commit this repo's `uv.lock` holds, and
 the status bar says so. See [Which interpreter](#which-interpreter) for running
 against your own `compas_timber` instead.

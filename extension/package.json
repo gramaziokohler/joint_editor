@@ -28,7 +28,7 @@
       },
       {
         "command": "jointEditor.newTimelineJoint",
-        "title": "New Joint on the Timeline",
+        "title": "New Joint from Catalogue",
         "category": "Joint Editor"
       },
       {
@@ -39,6 +39,11 @@
       {
         "command": "jointEditor.showLog",
         "title": "Show Log",
+        "category": "Joint Editor"
+      },
+      {
+        "command": "jointEditor.installEnvironment",
+        "title": "Install Its Python Environment",
         "category": "Joint Editor"
       },
       {
@@ -101,7 +106,7 @@
           ],
           "default": "managed",
           "enumDescriptions": [
-            "Joint Editor's own environment, built on first use with a pinned compas_timber. Nothing to install.",
+            "Joint Editor's own environment, with a pinned compas_timber. Built on first use, or ahead of it with 'Joint Editor: Install Its Python Environment'.",
             "An interpreter of yours - `jointEditor.pythonPath`, or the one selected in VS Code - typically with an editable compas_timber. It must have joint_editor installed; Joint Editor never installs into it."
           ],
           "markdownDescription": "Which Python environment Joint Modules run in, and so which `compas_timber` they run against. The status bar always shows which one that is.",
