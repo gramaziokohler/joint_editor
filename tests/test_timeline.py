@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 
@@ -15,13 +16,15 @@ from joint_editor.run import run
 from joint_editor.server import Bridge
 from joint_editor.situation import arrange
 from joint_editor.situation import situation
+from joint_editor.stock import choose_fixture
 from joint_editor.stock import fixtures_for
 from joint_editor.stock import stock_fixtures
+from joint_editor.timeline.codegen import ORIGIN
 from joint_editor.timeline.codegen import generate
-from joint_editor.timeline.codegen import literal
 from joint_editor.timeline.design import new_step
 from joint_editor.timeline.edits import EditError
 from joint_editor.timeline.session import TimelineSession
+from joint_editor.timeline.source import FORMER_ORIGIN
 from joint_editor.timeline.source import carried
 from joint_editor.timeline.source import design_in
 from joint_editor.timeline.source import untouched
@@ -93,7 +96,7 @@ def test_removing_the_last_fixture_removes_the_file(tmp_path):
 @pytest.mark.parametrize("template", TEMPLATES)
 def test_a_template_reads_back_untouched_and_runs(template):
     source = _source(template)
-    design = design_in(source)
+    design = _design(template)
 
     assert untouched(source, design)
     topology = design["topology"]
@@ -110,29 +113,34 @@ def _statuses(design, topology):
 
 
 def test_reformatting_is_not_a_hand_edit_but_a_comment_is():
-    source = _source()
-    design = design_in(source)
+    source, design = _source(), _design()
 
     assert untouched(source.replace("\n\n\n", "\n\n"), design)
     assert not untouched(source + "# mine\n", design)
 
 
-def _with_drawn_beams(source, *beams):
-    """`source` as it was written before ADR-0023: with its beams, as (start, end), in its design."""
-    design = design_in(source)
+def _with_design(source, design):
+    """`source` as it was written before ADR-0024: with its design at the end."""
+    comment = "# The design this file was generated from: the Joint Editor shows it as a timeline."
+    return f"{source.replace(ORIGIN, FORMER_ORIGIN)}\n\n{comment}\nJOINT_DESIGN = {design!r}\n"
+
+
+def _with_drawn_beams(design, *beams):
+    """The module of `design` as it was written before ADR-0023: with its beams, as (start, end), in its design."""
+    source, design = generate(design).source, copy.deepcopy(design)
     for beam, (start, end) in zip(design["beams"], beams, strict=True):
         beam.update(start=start, end=end, width=80, height=160, normal=[0, 0, 1])
-    return source[: source.index("JOINT_DESIGN = ")] + "JOINT_DESIGN = " + literal({**design, "version": 1}) + "\n"
+    return _with_design(source, {**design, "version": 1})
 
 
 DRAWN_T = ([0, 900, 0], [0, 0, 0]), ([-600, 0, 0], [600, 0, 0])
 
 
-def test_the_beams_are_not_in_the_file_and_one_that_has_them_still_is_a_timeline():
+def test_the_design_is_not_in_the_module_and_one_that_has_it_still_is_a_timeline():
     source = _source()
-    assert design_in(source)["beams"] == [{"faces": "cross_beam"}, {"faces": "main_beam"}]
+    assert "JOINT_DESIGN" not in source
 
-    older = _with_drawn_beams(source, *DRAWN_T)
+    older = _with_drawn_beams(_design(), *DRAWN_T)
     design = design_in(older)
     assert design["beams"][0]["start"] == [0, 900, 0]
     assert untouched(older, design)
@@ -142,7 +150,8 @@ def test_the_beams_are_not_in_the_file_and_one_that_has_them_still_is_a_timeline
 
 def test_a_file_from_before_the_beams_had_types_still_is_a_timeline():
     source = _source()
-    older = source.replace("from compas_timber.elements import Beam\n", "").replace(" -> Beam:", ":")
+    older = _with_design(source, _design())
+    older = older.replace("from compas_timber.elements import Beam\n", "").replace(" -> Beam:", ":")
     older = older.replace(" -> list[Beam]:", ":")
     assert "-> " not in older[: older.index("JOINT_DESIGN = ")]
     design = design_in(older)
@@ -152,36 +161,62 @@ def test_a_file_from_before_the_beams_had_types_still_is_a_timeline():
     assert not untouched(older.replace("def add_features(self):", "def add_features(self) -> None:"), design)
 
 
-def test_a_new_joint_on_the_timeline_is_one_untouched_file(tmp_path, capsys):
+def test_a_new_joint_on_the_timeline_is_untouched_with_its_steps_beside_it(tmp_path, capsys):
     path = tmp_path / "corner_joint.py"
 
     assert main(["new", str(path), "--timeline", "l_miter"]) == 0
 
     source = path.read_text(encoding="utf-8")
-    design = design_in(source)
+    fixture_path = tmp_path / "corner_joint.fixture.json"
+    design = fixture_file.read_timeline(fixture_path)
     assert design["name"] == "CornerJoint"
     assert untouched(source, design)
-    assert list(tmp_path.iterdir()) == [path]
+    assert capsys.readouterr().out.splitlines() == [str(path), str(fixture_path)]
+    assert main(["params", str(path), str(fixture_path)]) == 0
+
+    # Neither is written over, and neither is written without the other.
+    path.unlink()
     assert main(["new", str(path), "--timeline", "l_miter"]) == 1
+    assert not path.exists()
+
+
+def test_a_file_with_only_a_timeline_leaves_the_beams_to_the_stock_fixtures(tmp_path):
+    path = tmp_path / "joint.fixture.json"
+    fixture_file.set_timeline(path, _design())
+
+    assert not any(one.own for one in fixtures_for(_source(), path))
+    assert choose_fixture(_source(), path).fixture == stock_fixtures("TOPO_T")[0].fixture
+
+
+def test_changing_the_fixtures_keeps_the_timeline(tmp_path):
+    path = tmp_path / "joint.fixture.json"
+    beams = stock_fixtures("TOPO_T")[0].fixture.beams
+    fixture_file.set_timeline(path, _design())
+
+    fixture_file.add_fixture(path, "Roof", beams)
+    fixture_file.remove_fixture(path, "Roof")
+    assert fixture_file.only_timeline(path)
+    fixture_file.set_fixture(path, Fixture(beams=beams, params={"gap": 3}))
+
+    assert fixture_file.own_fixtures(path)[0].fixture.params == {"gap": 3}
+    assert fixture_file.read_timeline(path) == _design()
 
 
 # --- Numbers changed by hand, carried back (ADR-0022) -----------------------------
 
 
 def _by_hand(source, *changes):
-    """`source` with its code changed, and the design at its end left as it was."""
-    at = source.index("JOINT_DESIGN = ")
-    code = source[:at]
+    """`source` with its code changed."""
     for old, new in changes:
-        assert old in code
-        code = code.replace(old, new)
-    return code + source[at:]
+        assert old in source
+        source = source.replace(old, new)
+    return source
 
 
 def test_numbers_changed_by_hand_are_carried_into_the_design():
     source = _by_hand(_source("notched_t_butt"), ("mill_depth=20", "mill_depth=35.5"))
 
-    design = carried(source, design_in(source))
+    design = carried(source, _design("notched_t_butt"))
 
     assert design["parameters"][0]["expression"] == "35.5"
     assert "mill_depth=35.5" in generate(design).source
@@ -195,7 +230,7 @@ def test_several_numbers_are_carried_at_once_and_a_negative_one_too():
     ]
     source = _by_hand(generate(design).source, ("two=5", "two=-6"), ("three=-7", "three=8"))
 
-    after = carried(source, design_in(source))
+    after = carried(source, design)
 
     assert [one["expression"] for one in after["parameters"]] == ["5", "-6", "8"]
 
@@ -220,7 +255,7 @@ def test_a_number_outside_its_parameters_range_stays_code():
     design["parameters"][0].update(min="5", max="40")
     source = _by_hand(generate(design).source, ("mill_depth=20", "mill_depth=90"))
 
-    assert carried(source, design_in(source)) is None
+    assert carried(source, design) is None
 
 
 # --- The beam a new step is for ---------------------------------------------------
@@ -264,25 +299,59 @@ def test_a_beam_is_not_cut_with_its_own_plane():
 # --- The session ---------------------------------------------------------------
 
 
-def _session(source=None):
+def _session(source=None, design=None):
     session = TimelineSession()
-    session.follow(PATH, source or _source())
+    session.follow(PATH, source or _source(), design or _design())
     return session
 
 
+def _edit(session, action, **data):
+    """An action in the panels, with the text and the design it makes kept as the bridge does."""
+    source = session.edit(action, data)
+    session.follow(PATH, source, session.design)
+    return source
+
+
 def test_a_module_that_never_had_a_timeline_is_code():
-    assert _session("x = 1\n").mode == "code"
+    session = TimelineSession()
+    session.follow(PATH, "x = 1\n", None)
+
+    assert session.mode == "code"
 
 
 def test_a_hand_edit_locks_the_timeline_and_taking_it_back_unlocks_it():
     session = _session()
 
-    session.follow(PATH, _source() + "# mine\n")
+    session.follow(PATH, _source() + "# mine\n", _design())
     assert session.mode == "locked"
     assert session.edit("add_step", {"kind": "plane"}) is None
 
-    session.follow(PATH, _source())
+    session.follow(PATH, _source(), _design())
     assert session.active
+
+
+def test_an_undo_in_the_editor_takes_the_design_back_with_it():
+    session = _session()
+    before, first = session.design, _source()
+    after = _edit(session, "add_step", kind="plane")
+    stored = session.design
+
+    assert session.follow(PATH, first, stored)
+    assert session.active
+    assert session.design == before
+    # And its redo, or the edit itself, where a message from before it came in late.
+    assert session.follow(PATH, after, before)
+    assert session.design == stored
+
+
+def test_a_design_put_in_the_fixture_file_by_somebody_else_is_not_written_over():
+    session = _session()
+    other = _design()
+    other["steps"].pop()
+
+    assert not session.follow(PATH, _source(), other)
+    assert session.mode == "locked"
+    assert session.edit("back_to_timeline", {"drop": True}) == generate(other).source
 
 
 def test_going_back_to_the_timeline_drops_the_hand_edits():
@@ -294,7 +363,7 @@ def test_going_back_to_the_timeline_drops_the_hand_edits():
 def test_a_syntax_error_mid_keystroke_keeps_the_design_to_go_back_to():
     session = _session()
 
-    session.follow(PATH, _source().replace("class ", "clas "))
+    session.follow(PATH, _source().replace("class ", "clas "), _design())
 
     assert session.mode == "locked"
     assert session.edit("back_to_timeline", {"drop": True}) == _source()
@@ -309,7 +378,7 @@ def test_a_syntax_error_mid_keystroke_keeps_the_design_to_go_back_to():
     ],
 )
 def test_an_edit_that_would_break_the_file_is_refused(action, data):
-    session = _session(_source("tenon_mortise"))
+    session = _session(_source("tenon_mortise"), _design("tenon_mortise"))
 
     with pytest.raises(EditError, match="can't be a name"):
         session.edit(action, data)
@@ -319,31 +388,30 @@ def test_an_edit_that_would_break_the_file_is_refused(action, data):
 
 @pytest.mark.parametrize("value", ["", "main_beam.", "1 +", ")", "'", "import os"])
 def test_a_half_typed_expression_leaves_a_timeline_that_can_be_mended(value):
-    session = _session(_source("tenon_mortise"))
+    session = _session(_source("tenon_mortise"), _design("tenon_mortise"))
 
-    session.follow(PATH, session.edit("set_parameter", {"index": 0, "field": "expression", "value": value}))
+    _edit(session, "set_parameter", index=0, field="expression", value=value)
 
     assert session.active
 
 
 def test_a_slider_drag_is_one_step_to_undo():
-    session = _session(_source("tenon_mortise"))
+    session = _session(_source("tenon_mortise"), _design("tenon_mortise"))
     for value in ("41", "42", "43"):
-        data = {"index": 0, "field": "expression", "value": value, "merge": "parameter 0"}
-        session.follow(PATH, session.edit("set_parameter", data))
+        _edit(session, "set_parameter", index=0, field="expression", value=value, merge="parameter 0")
 
     assert session.edit("undo", {}) == _source("tenon_mortise")
 
 
 def test_expert_mode_is_the_code_and_going_back_takes_its_numbers_along():
     before = _source("notched_t_butt")
-    session = _session(before)
+    session = _session(before, _design("notched_t_butt"))
     session.edit("expert", {})
     assert not session.active
     assert session.edit("add_step", {"kind": "plane"}) is None
 
-    session.follow(PATH, _by_hand(before, ("mill_depth=20", "mill_depth=35")))
-    session.follow(PATH, session.edit("back_to_timeline", {}))
+    session.follow(PATH, _by_hand(before, ("mill_depth=20", "mill_depth=35")), session.design)
+    _edit(session, "back_to_timeline")
 
     assert session.active
     assert session.design["parameters"][0]["expression"] == "35"
@@ -363,9 +431,9 @@ def test_expert_mode_is_one_modules_own():
     session = _session()
     session.edit("expert", {})
 
-    session.follow("other.py", _source())
+    session.follow("other.py", _source(), _design())
     assert session.active
-    session.follow(PATH, _source())
+    session.follow(PATH, _source(), _design())
     assert not session.active
 
 
@@ -420,14 +488,23 @@ class _Editor:
     def __init__(self, bridge, folder):
         self.bridge, self.folder, self.wire = bridge, folder, bridge._wire
         self.path = folder / "joint.py"
-        self.source = _source()
+        self.fixture_path = folder / "joint.fixture.json"
+        self.open(_design())
+
+    def open(self, design):
+        self.source = generate(design).source
+        fixture_file.set_timeline(self.fixture_path, design)
+
+    @property
+    def design(self):
+        return fixture_file.read_timeline(self.fixture_path)
 
     def run(self):
         return self.bridge.handle_run(
             {
                 "module_path": str(self.path),
                 "module_source": self.source,
-                "fixture_path": str(self.folder / "joint.fixture.json"),
+                "fixture_path": str(self.fixture_path),
                 "fuse_seconds": 0,
             }
         )
@@ -482,10 +559,43 @@ def test_an_edit_in_the_panels_rewrites_the_file_into_a_timeline_again(editor):
     answer = editor.act("add_step", kind="plane")
 
     assert answer["notice"] is None
-    design = design_in(editor.source)
+    design = editor.design
     assert untouched(editor.source, design)
     assert len(design["steps"]) == len(_design()["steps"]) + 1
     assert editor.wire.last("highlight")["lines"] is not None
+
+
+def test_an_undo_in_the_editor_puts_the_earlier_steps_back_in_the_fixture_file(editor):
+    editor.run()
+    before = editor.source
+    editor.act("add_step", kind="plane")
+    assert editor.design != _design()
+
+    editor.source = before
+    editor.run()
+
+    assert editor.state["mode"] == "timeline"
+    assert editor.design == _design()
+
+
+def test_an_edit_the_code_does_not_show_is_kept_and_run(editor):
+    editor.run()
+
+    editor.act("set_marker", index=1)
+
+    assert editor.wire.last("rewrite") is None
+    assert editor.design["marker"] == 1
+    assert editor.until(lambda state: state["design"]["marker"] == 1 and state["view"])
+
+
+def test_a_broken_fixture_file_is_reported_and_left_alone(editor):
+    editor.fixture_path.write_text("{")
+
+    assert "fixture" in editor.run()["diagnostics"][0]["message"]
+    editor.act("add_step", kind="plane")
+
+    assert editor.fixture_path.read_text() == "{"
+    assert editor.source == _source()
 
 
 def test_moving_to_another_fixture_leaves_the_file_alone(editor):
@@ -497,7 +607,7 @@ def test_moving_to_another_fixture_leaves_the_file_alone(editor):
     state = editor.until(lambda state: state["fixtures"]["chosen"] == other)
     assert state["fixtures"]["form"]["angle"] == pytest.approx(60)
     assert editor.wire.last("rewrite") is None
-    assert not (editor.folder / "joint.fixture.json").exists()
+    assert fixture_file.only_timeline(editor.fixture_path)
 
 
 def test_a_stock_fixture_is_duplicated_to_be_changed(editor):
@@ -551,7 +661,7 @@ def test_a_joint_of_three_beams_is_drawn_on_its_own(editor):
     assert editor.run()["pushed"]
     assert editor.state["mode"] == "timeline"
     assert _third_beam(editor) == ([500, 0, 0], [500, -600, 0])
-    assert not (editor.folder / "joint.fixture.json").exists()
+    assert fixture_file.only_timeline(editor.fixture_path)
 
     # Code of its own does not take the third beam away.
     editor.source += "# mine\n"
@@ -587,8 +697,9 @@ def test_a_beam_added_goes_into_the_modules_own_fixtures_and_undo_brings_a_remov
 
 
 def test_the_beams_of_an_older_file_move_to_its_fixture_file_with_the_first_edit(editor):
-    path = editor.folder / "joint.fixture.json"
-    editor.source = _with_drawn_beams(editor.source, *DRAWN_T)
+    path = editor.fixture_path
+    path.unlink()
+    editor.source = _with_drawn_beams(_design(), *DRAWN_T)
     editor.run()
     assert editor.state["mode"] == "timeline"
     editor.act("fixture", id="stock:As drawn")
@@ -596,14 +707,15 @@ def test_the_beams_of_an_older_file_move_to_its_fixture_file_with_the_first_edit
 
     editor.act("add_step", kind="plane")
 
-    assert design_in(editor.source)["beams"] == [{"faces": "cross_beam"}, {"faces": "main_beam"}]
+    assert "JOINT_DESIGN" not in editor.source
+    assert editor.design["beams"] == [{"faces": "cross_beam"}, {"faces": "main_beam"}]
     (drawn,) = fixture_file.own_fixtures(path)
     assert [(list(b.centerline.start), list(b.centerline.end)) for b in drawn.fixture.beams] == [*DRAWN_T]
     assert editor.run()["pushed"]
     assert editor.state["fixtures"]["chosen"] == "own:As drawn"
 
     # Undone in the editor, the text has them again: they are the same ones, not two more.
-    editor.source = _with_drawn_beams(editor.source, *DRAWN_T)
+    editor.source = _with_drawn_beams(_design(), *DRAWN_T)
     editor.run()
     assert [one["name"] for one in editor.state["fixtures"]["list"]].count("As drawn") == 1
     editor.act("add_step", kind="plane")
@@ -614,7 +726,8 @@ def test_an_older_file_of_three_beams_is_drawn_on_them(editor):
     editor.run()
     editor.act("add_beam")
     third = ([0, 0, 0], [0, -700, 300])
-    editor.source = _with_drawn_beams(editor.source, *DRAWN_T, third)
+    editor.source = _with_drawn_beams(editor.design, *DRAWN_T, third)
+    editor.fixture_path.unlink()
 
     assert editor.run()["pushed"]
     assert editor.state["fixtures"]["chosen"] == "stock:As drawn"
@@ -622,7 +735,7 @@ def test_an_older_file_of_three_beams_is_drawn_on_them(editor):
 
 
 def test_expert_mode_is_the_codes_and_its_numbers_come_back(editor):
-    editor.source = _source("notched_t_butt")
+    editor.open(_design("notched_t_butt"))
     editor.run()
 
     editor.act("expert")
@@ -635,7 +748,7 @@ def test_expert_mode_is_the_codes_and_its_numbers_come_back(editor):
     assert editor.act("back_to_timeline")["notice"] is None
 
     assert "mill_depth=35" in editor.source
-    assert untouched(editor.source, design_in(editor.source))
+    assert untouched(editor.source, editor.design)
     assert editor.until(lambda state: state["design"])["design"]["parameters"][0]["expression"] == "35"
 
 

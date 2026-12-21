@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from joint_editor.fixture import Fixture
+from joint_editor.fixture_file import only_timeline
+from joint_editor.fixture_file import set_fixture
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
 from joint_editor.loader import select_joint_class
@@ -23,6 +25,7 @@ from joint_editor.run import run
 from joint_editor.starter import DEFAULT_FIXTURE_SUFFIX
 from joint_editor.starter import InvalidModuleNameError
 from joint_editor.starter import StarterExistsError
+from joint_editor.starter import fixture_path_for
 from joint_editor.starter import scaffold
 from joint_editor.starter import scaffold_timeline
 from joint_editor.stock import choose_fixture
@@ -50,12 +53,12 @@ def _prompt_for_joint_class(candidates: Sequence[str]) -> str:
 
 def _run(args: argparse.Namespace) -> int:
     source = args.module.read_text()
-    if args.fixture is not None:
+    if args.fixture is not None and not only_timeline(args.fixture):
         fixture = Fixture.from_json(args.fixture)
     else:
         # The module's own Fixture if it has one, a Stock Fixture if not -
         # the same choice the extension's bridge makes (ADR-0015).
-        choice = choose_fixture(source, args.module.with_name(args.module.stem + DEFAULT_FIXTURE_SUFFIX))
+        choice = choose_fixture(source, args.fixture or fixture_path_for(args.module))
         if choice.fixture is None:
             print(f"error: {choice.problem}", file=sys.stderr)
             return 1
@@ -70,7 +73,7 @@ def _run(args: argparse.Namespace) -> int:
             return 1
         chosen = _prompt_for_joint_class(exc.candidates)
         fixture = fixture.with_joint_class(chosen)
-        fixture.to_json(args.fixture)  # persists the choice across Runs
+        set_fixture(args.fixture, fixture)  # persists the choice across Runs
         result = run(source, fixture, filename=str(args.module))
     except NoJointClassFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -101,7 +104,7 @@ def _report_result(result: RunResult) -> None:
 
 def _params(args: argparse.Namespace) -> int:
     source = args.module.read_text()
-    fixture = Fixture.from_json(args.fixture)
+    fixture = Fixture(beams=()) if only_timeline(args.fixture) else Fixture.from_json(args.fixture)
 
     try:
         joint_class = select_joint_class(source, str(args.module), preferred_name=fixture.joint_class)
@@ -125,17 +128,16 @@ def _templates() -> int:
 def _new(args: argparse.Namespace) -> int:
     try:
         if args.timeline is not None:
-            print(scaffold_timeline(args.module, args.timeline))
-            return 0
-        module_path, fixture_path = scaffold(args.module, fixture_suffix=args.fixture_suffix)
+            paths = scaffold_timeline(args.module, args.timeline, fixture_suffix=args.fixture_suffix)
+        else:
+            paths = scaffold(args.module, fixture_suffix=args.fixture_suffix)
     except (InvalidModuleNameError, StarterExistsError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
     # Paths only, one per line: the extension reads these back to know what
     # to open, so anything chattier belongs on stderr.
-    print(module_path)
-    print(fixture_path)
+    print(*paths, sep="\n")
     return 0
 
 

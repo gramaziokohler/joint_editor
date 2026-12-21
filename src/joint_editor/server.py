@@ -466,7 +466,20 @@ class Bridge:
         self._module_path = request["module_path"]
         self._source = _with_newlines(request["module_source"])
         self._fixture_path = request["fixture_path"]
-        self._timeline.follow(self._module_path, self._source)
+        self._follow_timeline()
+
+    def _follow_timeline(self) -> None:
+        """Give the timeline the module's text and the design in its Fixture file, which an undo in the editor parts."""
+        module_path, source, path = self._module_path, self._source, self._fixture_path
+        if module_path is None or source is None or path is None:
+            return
+        try:
+            stored = fixture_file.read_timeline(path)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("no timeline read from %s: %s", path, exc)
+            stored = None  # a Fixture file that is broken altogether is the Run's to report
+        if self._timeline.follow(module_path, source, stored) and self._timeline.design is not None:
+            fixture_file.set_timeline(path, self._timeline.design)
 
     def handle_cursor(self, request: dict) -> dict:
         """Note where the cursor is, and offer the Panel a Knob for the variable there.
@@ -819,7 +832,7 @@ class Bridge:
         return {"notice": None, "pick": None}
 
     def _edit_timeline(self, action: str, data: dict) -> None:
-        """Change the design, put the module it makes in the editor's buffer, and Run it.
+        """Change the design, keep it in the Fixture file, put the module it makes in the editor's buffer, and Run it.
 
         The same path as a Knob's (ADR-0013): the bridge's own copy of the
         text first, because the next action cannot wait for the editor to
@@ -828,7 +841,7 @@ class Bridge:
         if self._source is None or self._module_path is None or self._fixture_path is None:
             return
         # A Knob writes to the source here before the editor sends it back.
-        self._timeline.follow(self._module_path, self._source)
+        self._follow_timeline()
         was_active, before = self._timeline.active, self._timeline.design
         drawn = None
         if before is not None and "start" in before["beams"][0]:
@@ -836,17 +849,19 @@ class Bridge:
         after = self._timeline.edit(action, data)
         if action == "expert":
             self._wire.send({"event": "show_code", "path": self._module_path})
-        if after is not None and after != self._source:
+        if after is not None and self._timeline.design is not None:
             if drawn is not None:
                 # The text about to be written no longer has them.
                 was_chosen = self._chosen.get(self._module_path) == drawn.id
                 name = fixture_file.add_fixture(self._fixture_path, drawn.name, drawn.fixture.beams)
                 if was_chosen:
                     self._chosen[self._module_path] = f"own:{name}"
-            self._wire.send({"event": "rewrite", "path": self._module_path, "source": after})
-            self._source = after
-            self._timeline.follow(self._module_path, after)
-            if before is not None and self._timeline.design is not None:
+            fixture_file.set_timeline(self._fixture_path, self._timeline.design)
+            if after != self._source:
+                self._wire.send({"event": "rewrite", "path": self._module_path, "source": after})
+                self._source = after
+            self._follow_timeline()
+            if before is not None:
                 self._fit_fixtures(self._fixture_path, before["roles"], self._timeline.design["roles"])
         elif self._timeline.active == was_active:
             self._send_timeline()
@@ -1023,11 +1038,11 @@ class Bridge:
         if fixture is None:
             logger.warning("no fixture to save parameters into for %s", module_path)
             return
-        if Path(fixture_path).is_file():
+        if fixture_file.own_fixtures(fixture_path):
             fixture_file.set_params(fixture_path, self._param_overrides)
         else:
             fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
-            fixture.to_json(fixture_path)
+            fixture_file.set_fixture(fixture_path, fixture)
         logger.info("saved %s to %s", ", ".join(sorted(self._param_overrides)), fixture_path)
         self._param_overrides = {}
         self._knob_runs.submit(source)

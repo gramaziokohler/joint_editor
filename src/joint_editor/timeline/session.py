@@ -1,10 +1,12 @@
 """Which timeline the bridge is showing: the open module's design, and what is selected in it.
 
-The module's text is the only copy of the joint (ADR-0020). Every message
-from the editor brings it, and `follow` reads the design back out of it; an
-edit in the panels answers with the text to put in its place. What is held
-here is only what the file has no room for: the selected step and beam, the
-designs Undo goes back to, and which modules are looked at in expert mode.
+The module's text and the design in its Fixture file are the only copies of
+the joint (ADR-0024). Every message from the editor brings the one, the bridge
+reads the other, and `follow` compares them; an edit in the panels answers with
+the text to put in place, and leaves the design to be kept in `design`. What is
+held here is only what the files have no room for: the selected step and beam,
+the designs Undo goes back to, which design each text was written from, and
+which modules are looked at in expert mode.
 
 No geometry and no threads: the bridge (`joint_editor.server`) runs what this
 says to run, and draws it.
@@ -12,6 +14,7 @@ says to run, and draws it.
 
 from __future__ import annotations
 
+import ast
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
@@ -26,6 +29,9 @@ from joint_editor.timeline.source import untouched
 
 # How many edits Undo goes back.
 HISTORY = 100
+
+# How many texts the design is remembered of. A slider drag is one Undo, but dozens of texts.
+WRITTEN = 1000
 
 # What a module is to the panels: a timeline, one changed by hand since, or code that never had one.
 TIMELINE = "timeline"
@@ -56,6 +62,10 @@ class TimelineSession:
         self._expert: set[str | None] = set()
         self._module: str | None = None
         self._source: str | None = None
+        self._stored: dict | None = None
+        # The design each text was written from, by module and text: undone in the
+        # editor, the text goes back alone, and the Fixture file has a later design.
+        self._written: dict[tuple[str, str], dict] = {}
         self._histories: dict[str, _History] = {}
 
     @property
@@ -73,26 +83,42 @@ class TimelineSession:
         """The open module's history."""
         return self._histories.setdefault(self._module or "", _History())
 
-    def follow(self, module_path: str, source: str) -> None:
-        """Take `source` as what the module at `module_path` now says."""
-        if module_path == self._module and source == self._source:
-            return
+    def follow(self, module_path: str, source: str, stored: dict | None) -> bool:
+        """Take `source` as what the module at `module_path` now says, and `stored` as its Fixture file's design.
+
+        Answers whether `design` should be stored instead, `source` being what an earlier one wrote.
+        """
+        if module_path == self._module and source == self._source and stored == self._stored:
+            return False
+        # Only then is it an undo; with another design in the file, somebody put that there.
+        text_only = module_path == self._module and stored == self._stored
         if module_path != self._module:
             self.design, self.selected, self.beam = None, None, None
-        self._module, self._source = module_path, source
+        self._module, self._source, self._stored = module_path, source, stored
 
-        design = design_in(source)
+        # A module from before ADR-0024 has its own; put back by an undo, it is the one that wrote the text.
+        design = design_in(source) or stored
         if design is None:
             # Mid-keystroke the whole file is unreadable, its design included: that is a hand
             # edit like any other, and the design it had is still the one to go back to.
             self.mode = LOCKED if self.design is not None and "JOINT_DESIGN" in source else CODE
-            return
+            return False
+        key = (module_path, source)
+        matches = untouched(source, design)
+        earlier = self._written.get(key) if text_only and not matches else None
+        if earlier is not None:
+            matches, design, self._stored = True, earlier, earlier
+        if matches:
+            self._written[key] = design
+            if len(self._written) > WRITTEN:
+                del self._written[next(iter(self._written))]
         self.design = design
-        self.mode = TIMELINE if untouched(source, design) else LOCKED
+        self.mode = TIMELINE if matches else LOCKED
         if not any(step["id"] == self.selected for step in design["steps"]):
             self.selected = None
         if self.beam not in design["roles"]:
             self.beam = None
+        return earlier is not None
 
     def run_source(self, source: str) -> str:
         """What to Run for `source`: itself, or only its steps before the marker where the timeline is rolled back."""
@@ -102,6 +128,9 @@ class TimelineSession:
 
     def edit(self, action: str, data: dict[str, Any]) -> str | None:
         """The module's text after an action in the panels; `None` if it changes nothing.
+
+        The text can be the one there was, where only `design` changed: a
+        rolled back timeline writes the same module.
 
         Raises
         ------
@@ -119,14 +148,16 @@ class TimelineSession:
                 return None
             target.append(self.design)
             history.merging = None
-            return generate(designs.pop()).source
+            self.design = designs.pop()
+            return generate(self.design).source
 
         after, added = edited(self.design, action, data, self.selected)
         source = generate(after).source
-        if design_in(source) is None:
-            # Written out, it could not be read back, and the timeline would be gone with it.
+        try:
+            ast.parse(source)
+        except (SyntaxError, ValueError):
             message = "that does not make valid Python, so it was not done"
-            raise EditError(message)
+            raise EditError(message) from None
         merge = data.get("merge")
         if after != self.design:
             if merge is None or merge != history.merging or not history.undo:
@@ -137,7 +168,6 @@ class TimelineSession:
         self.selected = added or self.selected
         if after == self.design:
             return None
-        # Ahead of the text it comes back in, so that `selected` already names a step of it.
         self.design = after
         return source
 

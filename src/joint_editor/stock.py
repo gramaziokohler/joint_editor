@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from joint_editor.fixture import Fixture
+from joint_editor.fixture_file import only_timeline
 from joint_editor.fixture_file import own_fixtures
 from joint_editor.outline import outline
 
@@ -156,7 +157,7 @@ def choose_fixture(source: str, paired_path: str | Path, fallback: FixtureChoice
     The choice, with a problem in place of a Fixture when there is none.
     """
     paired_path = Path(paired_path)
-    if paired_path.is_file():
+    if paired_path.is_file() and not only_timeline(paired_path):
         return FixtureChoice(Fixture.from_json(paired_path), paired_path.name)
 
     classes = outline(source)

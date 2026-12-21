@@ -4,6 +4,9 @@ The file is the developer's and is edited by hand too, so a change rewrites
 the one entry it is about and keeps the rest as it found it. `beams` at the
 top level, the only form there was before, reads as one more entry; it is
 called `UNNAMED` and stays where it is when it is changed.
+
+It also holds the steps of a module made on the timeline (ADR-0024). A file
+with nothing else leaves the beams to the Stock Fixtures.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from joint_editor.fixture import Fixture
 from joint_editor.fixture import NamedFixture
 from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
 from joint_editor.schema import publish_fixture_schema
+from joint_editor.timeline.files import as_design
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -27,6 +31,7 @@ if TYPE_CHECKING:
     from joint_editor.fixture import BeamSpec
 
 UNNAMED = "Own"
+TIMELINE = "timeline"
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -36,7 +41,30 @@ def _read(path: Path) -> dict[str, Any]:
 def _write(path: Path, data: dict[str, Any]) -> None:
     publish_fixture_schema(path.parent)
     data = {"$schema": f"./{FIXTURE_SCHEMA_FILENAME}", **data}
-    path.write_text(json.dumps(data, cls=DataEncoder, indent=2) + "\n", encoding="utf-8")
+    # Not written in place: cut short, that would lose the only copy of a timeline.
+    unfinished = path.with_name(f"{path.name}.tmp")
+    unfinished.write_text(json.dumps(data, cls=DataEncoder, indent=2) + "\n", encoding="utf-8")
+    unfinished.replace(path)
+
+
+def read_timeline(path: str | Path) -> dict | None:
+    """The design of the module the file at `path` belongs to; `None` if it was not made on the timeline."""
+    data = _read(Path(path))
+    return as_design(data[TIMELINE]) if TIMELINE in data else None
+
+
+def set_timeline(path: str | Path, design: dict) -> None:
+    """Keep `design` in the file, making the file if there is none."""
+    path = Path(path)
+    # A design from before ADR-0023 has the beams' geometry too, which is the Fixtures' to say.
+    beams = [{"faces": beam["faces"]} for beam in design["beams"]]
+    _write(path, {**_read(path), TIMELINE: {**design, "beams": beams}})
+
+
+def only_timeline(path: str | Path) -> bool:
+    """Whether the file at `path` holds a timeline and no beams."""
+    data = _read(Path(path))
+    return TIMELINE in data and "beams" not in data and "fixtures" not in data
 
 
 def own_fixtures(path: str | Path) -> tuple[NamedFixture, ...]:
@@ -121,10 +149,19 @@ def remove_fixture(path: str | Path, name: str) -> None:
     if "beams" in data or "fixtures" in data:
         _write(path, data)
         return
-    if any(value for key, value in data.items() if key != "$schema"):
+    if any(value for key, value in data.items() if key not in ("$schema", TIMELINE)):
         message = "the last Fixture stays: the file also holds parameters or role bindings"
         raise ValueError(message)
-    path.unlink()
+    if TIMELINE in data:
+        _write(path, data)
+    else:
+        path.unlink()
+
+
+def set_fixture(path: str | Path, fixture: Fixture) -> None:
+    """Make `fixture` the file's unnamed one, and its parameters, Role Bindings and class choice the file's."""
+    path = Path(path)
+    _write(path, {**_read(path), **fixture.to_dict()})
 
 
 def set_params(path: str | Path, params: dict[str, Any]) -> None:

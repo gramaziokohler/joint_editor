@@ -124,12 +124,15 @@ the same joint's code to work on like any other Joint Module. Going back to
 step to go to, so you are asked whether to keep your code or drop your changes.
 A joint written by hand only has **Expert**.
 
-The steps are kept at the end of the Python file. The beams you see are not:
-they are the joint's [Fixtures](#the-fixtures-under-the-view), and your own are
-in the `.fixture.json` beside it.
+The steps are kept in the `.fixture.json` beside the Python file, along with
+any [Fixtures](#the-fixtures-under-the-view) of your own. Move, rename and
+commit the two together: without the `.fixture.json` the joint still runs, but
+only as code. A joint that still ends in `JOINT_DESIGN` opens as before, and its
+steps move to the `.fixture.json` with your first edit on the timeline.
 [ADR-0020](docs/adr/0020-the-timeline-is-a-file-that-generates-and-reads-back.md),
-[ADR-0022](docs/adr/0022-no-code-and-expert-are-two-ways-into-one-file.md) and
-[ADR-0023](docs/adr/0023-a-timeline-s-beams-are-its-fixture-s.md) have the
+[ADR-0022](docs/adr/0022-no-code-and-expert-are-two-ways-into-one-file.md),
+[ADR-0023](docs/adr/0023-a-timeline-s-beams-are-its-fixture-s.md) and
+[ADR-0024](docs/adr/0024-a-timeline-is-kept-in-its-fixture-file.md) have the
 details. From the terminal:
 
 ```bash

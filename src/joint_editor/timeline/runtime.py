@@ -41,7 +41,7 @@ def load_class(generated):
     """The joint class of a generated file, made by running its code.
 
     Only the designer's own generated code is run, never a file's: a file is opened by
-    reading its ``JOINT_DESIGN`` and generating the code again.
+    reading its design and generating the code again.
     """
     lines = generated.source.splitlines(keepends=True)
     linecache.cache[FILENAME] = (len(generated.source), None, lines, FILENAME)  # tracebacks show the lines

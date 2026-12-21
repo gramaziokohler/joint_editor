@@ -16,6 +16,7 @@ import re
 from importlib import resources
 from typing import TYPE_CHECKING
 
+from joint_editor.fixture_file import set_timeline
 from joint_editor.schema import publish_fixture_schema
 from joint_editor.timeline import templates
 from joint_editor.timeline.codegen import generate
@@ -89,29 +90,35 @@ def _importable_stem(module_path: Path) -> str:
     return stem
 
 
-def scaffold_timeline(module_path: Path, template: str) -> Path:
+def scaffold_timeline(
+    module_path: Path, template: str, fixture_suffix: str = DEFAULT_FIXTURE_SUFFIX
+) -> tuple[Path, Path]:
     """Write one of the timeline's templates as `module_path`, its class named after the file (ADR-0020).
 
-    No Fixture beside it: a timeline's topology is always known, so it has
-    the Stock Fixtures from its first Run (ADR-0019).
+    Its steps go in the Fixture file beside it (ADR-0024), and no beams: a
+    timeline's topology is always known, so it has the Stock Fixtures from
+    its first Run (ADR-0019). Answers both paths.
 
     Raises
     ------
     InvalidModuleNameError
         If the path does not end in `.py`, or its stem is not an identifier.
     StarterExistsError
-        If the file already exists. It is not touched.
+        If either file already exists. Neither is touched.
     ValueError
         If there is no such template.
     """
     stem = _importable_stem(module_path)
-    if module_path.exists():
-        raise StarterExistsError((module_path,))
+    fixture_path = fixture_path_for(module_path, fixture_suffix)
+    existing = tuple(path for path in (module_path, fixture_path) if path.exists())
+    if existing:
+        raise StarterExistsError(existing)
     design = templates.template(template)
     design["name"] = class_name_for(stem)
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text(generate(design).source, encoding="utf-8")
-    return module_path
+    set_timeline(fixture_path, design)
+    return module_path, fixture_path
 
 
 def scaffold(module_path: Path, fixture_suffix: str = DEFAULT_FIXTURE_SUFFIX) -> tuple[Path, Path]:

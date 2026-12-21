@@ -56,7 +56,7 @@ FIXTURE_JSON_SCHEMA = {
         "Role Bindings, and joint constructor parameters."
     ),
     "type": "object",
-    "anyOf": [{"required": ["beams"]}, {"required": ["fixtures"]}],
+    "anyOf": [{"required": ["beams"]}, {"required": ["fixtures"]}, {"required": ["timeline"]}],
     "additionalProperties": False,
     "properties": {
         "$schema": {"type": "string"},
@@ -87,6 +87,11 @@ FIXTURE_JSON_SCHEMA = {
                 'serialized as {"dtype": ..., "data": ...}; a parameter that cannot be expressed this '
                 "way is left at its class default and is not settable here."
             ),
+        },
+        "timeline": {
+            "type": "object",
+            "required": ["steps"],
+            "description": "The steps the module was generated from. Written by the viewport's timeline.",
         },
         "joint_class": {
             "type": "string",

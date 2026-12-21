@@ -13,6 +13,11 @@
       "required": [
         "fixtures"
       ]
+    },
+    {
+      "required": [
+        "timeline"
+      ]
     }
   ],
   "additionalProperties": false,
@@ -142,6 +147,13 @@
     "params": {
       "type": "object",
       "description": "The joint's remaining constructor parameter values. A COMPAS `Data` value is held serialized as {\"dtype\": ..., \"data\": ...}; a parameter that cannot be expressed this way is left at its class default and is not settable here."
+    },
+    "timeline": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "description": "The steps the module was generated from. Written by the viewport's timeline."
     },
     "joint_class": {
       "type": "string",
