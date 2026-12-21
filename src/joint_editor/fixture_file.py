@@ -21,8 +21,6 @@ from compas.data import DataEncoder
 
 from joint_editor.fixture import Fixture
 from joint_editor.fixture import NamedFixture
-from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
-from joint_editor.schema import publish_fixture_schema
 from joint_editor.timeline.files import as_design
 
 if TYPE_CHECKING:
@@ -33,14 +31,17 @@ if TYPE_CHECKING:
 UNNAMED = "Own"
 TIMELINE = "timeline"
 
+# What a file used to name as its schema, a copy beside it; the extension has the schema now.
+_OLD_SCHEMA = "./fixture.schema.json"
+
 
 def _read(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"), cls=DataDecoder) if path.is_file() else {}
 
 
 def _write(path: Path, data: dict[str, Any]) -> None:
-    publish_fixture_schema(path.parent)
-    data = {"$schema": f"./{FIXTURE_SCHEMA_FILENAME}", **data}
+    if data.get("$schema") == _OLD_SCHEMA:
+        data = {key: value for key, value in data.items() if key != "$schema"}
     # Not written in place: cut short, that would lose the only copy of a timeline.
     unfinished = path.with_name(f"{path.name}.tmp")
     unfinished.write_text(json.dumps(data, cls=DataEncoder, indent=2) + "\n", encoding="utf-8")

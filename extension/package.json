@@ -141,6 +141,12 @@
         }
       }
     },
+    "jsonValidation": [
+      {
+        "fileMatch": "*.fixture.json",
+        "url": "./media/fixture.schema.json"
+      }
+    ],
     "mcpServerDefinitionProviders": [
       {
         "id": "jointEditor.mcp",

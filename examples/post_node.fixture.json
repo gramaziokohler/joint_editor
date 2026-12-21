@@ -1,5 +1,4 @@
 {
-  "$schema": "./fixture.schema.json",
   "beams": [
     {
       "centerline": [

@@ -14,8 +14,8 @@ installable package.
 - **Fixture** — `my_joint.fixture.json`, sitting next to it. Plain data: the
   beams to test against, which beam plays which role (`main_beam`,
   `cross_beam`, …), and any other values the joint's `__init__` takes. There is
-  no UI for it in v1 — you edit the JSON, and a schema file next to it gives
-  you completion in the editor.
+  no UI for it in v1 — you edit the JSON, and the extension gives you
+  completion in it.
 
 Every draw is one **Run**: the module plus the fixture in, geometry out.
 Nothing is remembered between Runs, so a Run that crashes costs nothing.
@@ -269,8 +269,10 @@ may be left out of your own Fixture too, to have them guessed the same way.
 
 A Fixture is data, not code
 ([ADR-0011](docs/adr/0011-the-fixture-is-data-not-code.md)). The form under the
-view covers angle, slope and sections; for anything else you edit the JSON. [examples/fixture.schema.json](examples/fixture.schema.json) gives you
-completion and validation in the editor via the `$schema` key.
+view covers angle, slope and sections; for anything else you edit the JSON. The extension gives you
+completion and validation in files called `*.fixture.json`, from
+[extension/media/fixture.schema.json](extension/media/fixture.schema.json). With another
+`jointEditor.fixtureSuffix`, add it to VS Code's own `json.schemas` setting.
 
 ## Run it from the terminal
 

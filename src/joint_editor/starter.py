@@ -17,7 +17,6 @@ from importlib import resources
 from typing import TYPE_CHECKING
 
 from joint_editor.fixture_file import set_timeline
-from joint_editor.schema import publish_fixture_schema
 from joint_editor.timeline import templates
 from joint_editor.timeline.codegen import generate
 
@@ -160,5 +159,4 @@ def scaffold(module_path: Path, fixture_suffix: str = DEFAULT_FIXTURE_SUFFIX) ->
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text(source)
     fixture_path.write_text((starters / _TEMPLATE_FIXTURE).read_text())
-    publish_fixture_schema(module_path.parent)
     return module_path, fixture_path

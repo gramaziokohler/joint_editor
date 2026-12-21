@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from compas.geometry import Frame
 from compas.geometry import Point
 from compas.tolerance import TOL
 from compas_timber.connections.butt_joint import CutPlaneSpec
 
 from joint_editor.fixture import Fixture
-from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
+from joint_editor.fixture_file import set_params
 from tests.conftest import T_FIXTURE_DICT
 from tests.conftest import t_fixture
 
@@ -98,17 +99,17 @@ def test_a_compas_data_param_round_trips_through_json(tmp_path):
     assert TOL.is_allclose(_frame_values(reloaded_spec.local_frame), _frame_values(spec.local_frame))
 
 
-def test_to_json_publishes_the_fixture_schema_alongside_and_references_it(tmp_path):
-    fixture = t_fixture()
-    path = tmp_path / "fixture.json"
+@pytest.mark.parametrize(("schema", "kept"), [("./fixture.schema.json", False), ("./mine.json", True)])
+def test_changing_a_fixture_file_drops_only_the_schema_reference_the_tool_wrote(tmp_path, schema, kept):
+    path = tmp_path / "my_joint.fixture.json"
+    path.write_text(json.dumps({"$schema": schema, **T_FIXTURE_DICT}))
 
-    fixture.to_json(path)
-
-    schema_path = tmp_path / FIXTURE_SCHEMA_FILENAME
-    assert schema_path.exists()
+    set_params(path, {"mill_depth": 10})
 
     written = json.loads(path.read_text())
-    assert written["$schema"] == f"./{FIXTURE_SCHEMA_FILENAME}"
+    assert ("$schema" in written) is kept
+    assert written["params"] == {"mill_depth": 10}
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_a_fixture_may_leave_its_role_bindings_to_be_guessed():

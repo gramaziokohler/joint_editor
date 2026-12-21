@@ -24,9 +24,6 @@ from compas.geometry import Line
 from compas.geometry import Point
 from compas.geometry import Vector
 
-from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
-from joint_editor.schema import publish_fixture_schema
-
 if TYPE_CHECKING:
     from compas_timber.elements import Beam
 
@@ -140,17 +137,10 @@ class Fixture:
         return data
 
     def to_json(self, path: str | Path) -> None:
-        """Write this Fixture to `path`.
-
-        A freshly published JSON Schema goes alongside it, referenced via
-        `$schema` for editor completion.
-        """
-        path = Path(path)
-        publish_fixture_schema(path.parent)
-        data = {"$schema": f"./{FIXTURE_SCHEMA_FILENAME}", **self.to_dict()}
+        """Write this Fixture to `path`."""
         # DataEncoder serializes any COMPAS `Data` values in `params`; plain
         # JSON values pass through unchanged.
-        path.write_text(json.dumps(data, cls=DataEncoder, indent=2) + "\n")
+        Path(path).write_text(json.dumps(self.to_dict(), cls=DataEncoder, indent=2) + "\n")
 
     def with_joint_class(self, name: str) -> Fixture:
         """A copy of this Fixture with its class choice stored, so it survives the session."""

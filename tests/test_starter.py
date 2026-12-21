@@ -8,8 +8,6 @@ writes, not the template it writes it from.
 """
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from joint_editor.cli import main
@@ -18,7 +16,6 @@ from joint_editor.loader import select_joint_class
 from joint_editor.loop import diagnostics_from_result
 from joint_editor.params import joint_params
 from joint_editor.run import run
-from joint_editor.schema import FIXTURE_SCHEMA_FILENAME
 from joint_editor.starter import InvalidModuleNameError
 from joint_editor.starter import StarterExistsError
 from joint_editor.starter import class_name_for
@@ -53,8 +50,7 @@ def test_scaffolding_writes_the_module_and_its_fixture_side_by_side(tmp_path, sc
 
     assert module_path == tmp_path / "my_t_lap.py"
     assert fixture_path == tmp_path / "my_t_lap.fixture.json"
-    assert json.loads(fixture_path.read_text())["$schema"] == f"./{FIXTURE_SCHEMA_FILENAME}"
-    assert (tmp_path / FIXTURE_SCHEMA_FILENAME).exists()
+    assert set(tmp_path.iterdir()) == {module_path, fixture_path}
 
 
 def test_the_fixture_suffix_follows_the_extensions_setting(tmp_path):
