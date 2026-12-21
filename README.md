@@ -320,6 +320,11 @@ npm run package                                # -> joint-editor-0.1.0.vsix
 code --install-extension joint-editor-0.1.0.vsix
 ```
 
+Or skip the build: every merge to `main` is a
+[release](https://github.com/gramaziokohler/joint_editor/releases) with its
+`.vsix` attached, named by day and the number of the release that day
+(`joint-editor-2026-12-21.1.vsix`).
+
 That's an ordinary extension afterwards: every VS Code window has it, no
 second window, no debugger. VS Code pulls in the Python extension by itself,
 since this one declares it as a dependency.

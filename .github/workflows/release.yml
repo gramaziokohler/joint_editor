@@ -1,0 +1,41 @@
+# Every merge to main becomes a GitHub release with that commit's .vsix attached.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build the .vsix
+        working-directory: extension
+        run: |
+          npm ci
+          npm run package -- --out ../joint-editor.vsix
+
+      - name: Release it as <date>.<number of the release that day>
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # UTC, like the build day the extension shows. Pushing the tag is what claims the number:
+          # one that another commit has is refused, so merges close together can't share it.
+          day=$(date -u +%F)
+          n=1
+          until git push origin "HEAD:refs/tags/$day.$n"; do
+            n=$((n + 1))
+            [ "$n" -le 50 ]
+          done
+          file="joint-editor-$day.$n.vsix"
+          mv joint-editor.vsix "$file"
+          gh release create "$day.$n" "$file" --verify-tag --title "Joint Editor $day.$n" --generate-notes
