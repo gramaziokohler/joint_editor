@@ -347,19 +347,54 @@ function runCli(
   });
 }
 
-/** Where a new joint goes: beside whatever is open, so a second one lands next to the first, or the workspace root. */
+/** Whether a new joint at `target` would land on a module or a Fixture already there - which `joint-editor new` refuses. */
+function jointExists(target: vscode.Uri): boolean {
+  return fs.existsSync(target.fsPath) || fs.existsSync(fixturePathForModule(target, fixtureSuffix(target)));
+}
+
+/** `my_joint.py` in `dir`, or `my_joint_2.py`, `my_joint_3.py`... - the first that is free. */
+function freeJointName(dir: vscode.Uri): vscode.Uri {
+  for (let n = 1; ; n++) {
+    const candidate = vscode.Uri.joinPath(dir, n === 1 ? "my_joint.py" : `my_joint_${n}.py`);
+    if (!jointExists(candidate)) {
+      return candidate;
+    }
+  }
+}
+
+/**
+ * Where a new joint goes: beside whatever is open, so a second one lands next to the first, or the workspace root.
+ * The name offered is a free one, and a place already taken is asked again: the save dialog's "replace?" would
+ * otherwise be answered yes, `joint-editor new` would refuse, and the old joint would stay on screen as if it were
+ * the new one.
+ */
 async function askWhere(title: string): Promise<vscode.Uri | undefined> {
   const editor = vscode.window.activeTextEditor;
   const near =
     editor && editor.document.uri.scheme === "file"
       ? vscode.Uri.file(path.dirname(editor.document.uri.fsPath))
       : vscode.workspace.workspaceFolders?.[0]?.uri;
-  return vscode.window.showSaveDialog({
-    title,
-    defaultUri: near ? vscode.Uri.joinPath(near, "my_joint.py") : undefined,
-    filters: { "Joint Module": ["py"] },
-    saveLabel: "Create Joint",
-  });
+  let suggested = near ? freeJointName(near) : undefined;
+  for (;;) {
+    const target = await vscode.window.showSaveDialog({
+      title,
+      defaultUri: suggested,
+      filters: { "Joint Module": ["py"] },
+      saveLabel: "Create Joint",
+    });
+    if (!target || !jointExists(target)) {
+      return target;
+    }
+    const again = await vscode.window.showWarningMessage(
+      `${path.basename(target.fsPath)} is already a joint, and a new one never replaces it. Pick another name.`,
+      { modal: true },
+      "Pick Another Name",
+    );
+    if (!again) {
+      return undefined;
+    }
+    suggested = freeJointName(vscode.Uri.file(path.dirname(target.fsPath)));
+  }
 }
 
 /** Asks which of the timeline's templates to start from; the list is the Python side's. */
