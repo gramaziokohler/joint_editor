@@ -193,6 +193,13 @@ max-args = 8
     "D102",     # undocumented-public-method
     "INP001",   # implicit-namespace-package - a data directory, not a package
 ]
+"src/joint_editor/timeline/{catalogue,codegen,design,display,expressions,files,runtime,templates}.py" = [
+    # Brought over from the Joint Designer (ADR-0020) as they were, so that the
+    # two can still be compared while this is a proof of concept. What has been
+    # written here since is held to every rule.
+    "ANN", "ARG", "B", "BLE", "C", "D", "E501", "EM", "ERA", "FBT", "N", "PERF", "PL", "PT", "RET", "RUF", "S",
+    "SIM", "SLF", "TC", "TRY", "UP",
+]
 "packages/joint-editor-debug/**" = [
     "A005",     # `debug` deliberately shadows nothing stdlib-critical
 ]

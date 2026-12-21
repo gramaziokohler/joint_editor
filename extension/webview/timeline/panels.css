@@ -1,0 +1,298 @@
+/* The panels over the view (ADR-0020), and the Fixtures' strip. Everything starts with `jd-`;
+ * colours, fonts and surfaces are the overlay's own variables (overlay.css), so these look
+ * like the toolbar and the card beside them. Categories, roles and status keep a colour each.
+ * What is inside the panels is in style.css. */
+
+.jd-theme {
+  --foreground: var(--je-text);
+  --background: var(--je-surface);
+  --muted-foreground: var(--je-muted);
+  --secondary: var(--je-control);
+  --border: var(--je-border);
+  --input: var(--je-border);
+  --popover: var(--je-surface);
+  --popover-foreground: var(--je-text);
+  box-sizing: border-box;
+  color: var(--je-text);
+  font-family: var(--je-font);
+  line-height: 1.35;
+}
+
+.jd-theme *,
+.jd-theme *::before {
+  box-sizing: border-box;
+}
+
+/* The icons' two sizes. */
+.jd-theme .size-4 {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.jd-theme .size-3\.5 {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* ---- Where they are ------------------------------------------------------------------ */
+
+/* One column on the left, between the toolbar and the dock; a second one for the step
+ * on the right where the tab is wide enough for both and the view. */
+.jd-column {
+  position: fixed;
+  z-index: 1102;
+  top: 64px;
+  bottom: calc(38px + var(--je-dock, 0px));
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 290px;
+  pointer-events: none;
+}
+
+.jd-column-right {
+  right: 12px;
+  left: auto;
+}
+
+.jd-box-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--je-border);
+  border-radius: 8px;
+  background: var(--je-surface);
+  box-shadow: var(--je-shadow);
+  pointer-events: auto;
+}
+
+.jd-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  border-bottom: 1px solid var(--je-border);
+  padding: 4px 4px 0;
+}
+
+.jd-tabs button {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--je-muted);
+  padding: 4px 9px 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.jd-tabs button[aria-selected="true"] {
+  border-color: var(--je-on);
+  color: var(--je-text);
+}
+
+.jd-tabs .jd-fold {
+  margin-left: auto;
+  padding: 4px 6px;
+}
+
+.jd-scroll {
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.jd-dock {
+  position: fixed;
+  z-index: 1102;
+  right: 12px;
+  bottom: 34px;
+  left: 12px;
+  border: 1px solid var(--je-border);
+  border-radius: 8px;
+  background: var(--je-surface);
+  box-shadow: var(--je-shadow);
+  font-size: 12px;
+}
+
+/* The overlay's own card is the code's: a timeline has its panels instead. */
+.jd-on-timeline .je-card {
+  display: none;
+}
+
+/* ---- Fixtures ------------------------------------------------------------------------- */
+
+.jd-fixtures {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 8px;
+}
+
+.jd-fixtures-title {
+  flex: none;
+  color: var(--je-muted);
+}
+
+.jd-fixture-list {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.jd-fixture {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--je-border);
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  padding: 4px 8px;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jd-fixture:hover {
+  background: var(--je-control);
+}
+
+.jd-fixture[aria-checked="true"] {
+  border-color: var(--je-on);
+  background: color-mix(in srgb, var(--je-on) 18%, transparent);
+}
+
+.jd-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--je-idle);
+}
+
+.jd-dot-ok {
+  background: var(--je-ok);
+}
+
+.jd-dot-error {
+  background: var(--je-bad);
+}
+
+.jd-dot-pending {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--je-idle);
+}
+
+.jd-fixture-form {
+  position: fixed;
+  z-index: 1103;
+  right: 12px;
+  bottom: calc(42px + var(--je-dock, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 270px;
+  border: 1px solid var(--je-border);
+  border-radius: 8px;
+  background: var(--je-surface);
+  padding: 10px;
+  font-size: 12px;
+  box-shadow: var(--je-shadow);
+}
+
+.jd-fixture-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 10px 64px;
+  align-items: center;
+  gap: 6px;
+}
+
+.jd-fixture-row .jd-wide {
+  grid-column: 2 / -1;
+}
+
+.jd-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  padding: 5px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.jd-tool:hover:not(:disabled),
+.jd-tool[aria-expanded="true"] {
+  background: var(--je-control);
+}
+
+/* ---- What to know about the file, over the timeline ----------------------------------- */
+
+.jd-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--je-border);
+  padding: 6px 10px;
+}
+
+.jd-banner > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.jd-banner-bad {
+  color: var(--je-bad);
+}
+
+.jd-button {
+  flex: none;
+  border: 1px solid var(--je-border);
+  border-radius: 5px;
+  background: var(--je-control);
+  color: var(--je-text);
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.jd-button.jd-primary {
+  border-color: var(--je-on);
+  background: var(--je-on);
+  color: var(--je-on-text);
+}
+
+/* ---- The timeline ------------------------------------------------------------------------ */
+
+.jd-timeline {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  border-top: 1px solid var(--je-border);
+  padding: 6px 8px;
+}
+
+.jd-timeline-tools {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* A Fixture that ships with the editor: to read, not to change. */
+.jd-fixture-form .jd-input:disabled {
+  border-color: transparent;
+  background: none;
+  opacity: 0.75;
+}

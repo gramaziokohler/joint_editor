@@ -76,6 +76,7 @@ if TYPE_CHECKING:
 
     from joint_editor.result import DebugMark
     from joint_editor.result import RunResult
+    from joint_editor.timeline.view import TimelineMark
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,12 @@ ANALYSIS_MATERIALS = (
     LineMaterial(color=ANALYSIS_COLOR),
     PointMaterial(color=ANALYSIS_COLOR, size=POINT_SIZE),
 )
+
+
+# Each beam's colour in a timeline, by its position: the panels name a beam by the same one
+# (`BEAM_COLORS` in extension/webview/timeline/state.ts). Code has no such names to match.
+ROLE_COLORS = tuple(Color.from_hex(c) for c in ("#e1bc6a", "#8fb8de", "#9fcf8a", "#d9a0c8", "#c9a37e", "#8fd0c9"))
+POINTED_AT_COLOR = "#00a5c8"
 
 
 def mark_materials(color: Color) -> tuple[Material, LineMaterial, PointMaterial]:
@@ -305,6 +312,12 @@ def _mark_material(geometry: Data, materials: tuple = DEBUG_MARK_MATERIALS) -> M
     return None
 
 
+def _see_through(geometry: Data, color: str, opacity: float) -> Material | LineMaterial:
+    if isinstance(geometry, Line):
+        return LineMaterial(color=Color.from_hex(color))
+    return Material(color=Color.from_hex(color), transparent=opacity < 1.0, opacity=opacity)
+
+
 def _mark_anchor(geometry: Data) -> Point | None:
     """A best-effort point to hang a Debug Mark's label off.
 
@@ -431,6 +444,10 @@ class Viewport:
         # What agents drew (ADR-0018): its own layer, which no Run touches.
         self._agent_geometry: list = []
         self._agent_tags: list[TextTag] = []
+        # What the timeline draws over the beams (ADR-0020), and what its pointer is on.
+        self._timeline_geometry: list = []
+        self._pointed_at: list = []
+        self._by_role = False
 
     def _scaled(self, geometry: Data) -> Data:
         """A copy of `geometry` in viewer units. See `VIEWER_SCALE`.
@@ -541,7 +558,7 @@ class Viewport:
                 mesh = self._scaled(beam.mesh if features else beam.blank)
                 mesh._guid = _beam_guid()  # noqa: SLF001 - compas has no guid setter
                 self._last_mesh_by_index[index] = mesh
-                self._connection.add_geometry(mesh, material=material)
+                self._connection.add_geometry(mesh, material=self._role_material(index) or material)
                 shown.append(mesh)
                 if self._render_mode == "wireframe":
                     for edge in beam.edges if features else beam.blank_edges:
@@ -773,6 +790,46 @@ class Viewport:
                 self._connection.add_tag(tag)
                 tags.append(tag)
         return geometry, tags
+
+    def color_by_role(self, on: bool) -> None:  # noqa: FBT001 - a switch
+        """Draw each beam in its own colour from the next Run on, as a timeline's panels name it, or all alike."""
+        with self._push_lock:
+            self._by_role = on
+
+    def _role_material(self, index: int) -> Material | None:
+        if not self._by_role or self._render_mode != RENDER_MODES[0]:
+            return None
+        return Material(color=ROLE_COLORS[index % len(ROLE_COLORS)])
+
+    def beam_index(self, guid: str) -> int | None:
+        """Which of the Fixture's beams the mesh with this guid is, if it is one."""
+        return next((index for index, mesh in self._last_mesh_by_index.items() if str(mesh.guid) == guid), None)
+
+    def show_timeline(self, marks: Sequence[TimelineMark]) -> None:
+        """Draw what a timeline shows over the beams, in place of what it showed before."""
+        with self._push_lock:
+            self._timeline_geometry = self._replace_timeline(self._timeline_geometry, marks)
+            self._pointed_at = self._replace_timeline(self._pointed_at, ())
+
+    def point_at(self, geometry: Data | None) -> None:
+        """Highlight what the pointer is on in a timeline's panels, or nothing."""
+        with self._push_lock:
+            for drawn in self._pointed_at:
+                self._connection.remove_object(drawn)
+            self._pointed_at = []
+            if geometry is not None:
+                self._connection.add_geometry(geometry, material=_see_through(geometry, POINTED_AT_COLOR, 0.8))
+                self._pointed_at = [geometry]
+
+    def _replace_timeline(self, previous: list, marks: Sequence[TimelineMark]) -> list:
+        """Draw `marks`, then remove `previous`: in that order, so nothing blinks. Already in viewer units."""
+        for mark in marks:
+            # Never quite opaque: the webview lets an opaque mesh be picked and moved, and these only show.
+            opacity = min(mark.opacity, 0.99)
+            self._connection.add_geometry(mark.geometry, material=_see_through(mark.geometry, mark.color, opacity))
+        for drawn in previous:
+            self._connection.remove_object(drawn)
+        return [mark.geometry for mark in marks]
 
     def show_agent_mark(self, mark: DebugMark, color: Color = AGENT_COLOR) -> None:
         """Draw one of an agent's marks beside the ones it already drew (ADR-0018).

@@ -67,6 +67,10 @@ VS Code extension  ──stdio JSON──>  joint_editor.server  ──>  Worker
   in the viewport. Outside the tool the call does nothing, so the line can stay
   in the file you ship.
 
+- **Timeline** ([src/joint_editor/timeline/](src/joint_editor/timeline/)) —
+  for making a joint without writing it: steps with forms around the 3D view,
+  which write the Python file. See [Starting on the timeline](#starting-on-the-timeline).
+
 The reasoning behind each of these choices is written down in
 [docs/adr/](docs/adr/). What's in and out of the first version is in
 [docs/v1-scope.md](docs/v1-scope.md), and the vocabulary is in
@@ -103,6 +107,39 @@ two beams: `main_beam` butted against the face of `cross_beam`.
 
 In VS Code it's **Joint Editor: New Joint from Starter**: pick where the
 module goes, and it opens with its first Run already on screen.
+
+### Starting on the timeline
+
+**Joint Editor: New Joint on the Timeline** asks for a joint to start from (a
+butt, a lap, a tenon…) and where to put it. The joint opens with its steps
+under the 3D view. Select one to change it, press **+** to add one, drag a
+parameter's slider; the Python file beside it is written for you, and the
+selected step's lines are marked in it. You can close the code's tab and work
+in the view alone.
+
+It is a normal Joint Module, so you can also write in it. From then on the code
+is yours and the timeline is locked; **Back to the timeline…** generates the
+file again without your changes.
+[ADR-0020](docs/adr/0020-the-timeline-is-a-file-that-generates-and-reads-back.md)
+has the details. From the terminal:
+
+```bash
+uv run joint-editor templates
+uv run joint-editor new my_joint.py --timeline notched_t_butt
+```
+
+### The Fixtures under the view
+
+Every joint, written by hand or not, is tried on a handful of beam situations:
+90°, other angles, sloped, thin on thick. Each has a dot: green if the joint
+runs on it, red if it fails (point at it to read why). Click one to see the
+joint on it. To try beams of your own, duplicate one and type its angle, slope
+and sections; it is saved in `my_joint.fixture.json`.
+
+Dragging a beam in the view only moves it out of the way. The joint stays as it
+is until you press *reset*.
+
+### The live loop
 
 To get the live loop instead, open **this repo's root folder** in VS Code and
 press F5. A second window opens — the Extension Development Host — already
@@ -206,7 +243,7 @@ Which beams it runs against:
 - **Its own Fixture**, if one sits next to it, matching by name
   (`my_joint.py` → `my_joint.fixture.json`, configurable via
   `jointEditor.fixtureSuffix`).
-- **A Stock Fixture** otherwise: two beams in an L, a T or an X, picked by the
+- **The Stock Fixtures** otherwise, the first one to begin with: two beams in an L, a T or an X, picked by the
   class's `SUPPORTED_TOPOLOGY` (its own, or the `compas_timber` joint it
   extends). The beams are bound to the joint's first parameters, in order.
   Other topologies need a Fixture of their own; the Problems panel says so.
@@ -214,9 +251,9 @@ Which beams it runs against:
 The viewport's Panel says which of the two you are looking at. `role_bindings`
 may be left out of your own Fixture too, to have them guessed the same way.
 
-v1 has no UI for authoring a Fixture: it's data, not code
-([ADR-0011](docs/adr/0011-the-fixture-is-data-not-code.md)), and you edit it as
-JSON. [examples/fixture.schema.json](examples/fixture.schema.json) gives you
+A Fixture is data, not code
+([ADR-0011](docs/adr/0011-the-fixture-is-data-not-code.md)). The form under the
+view covers angle, slope and sections; for anything else you edit the JSON. [examples/fixture.schema.json](examples/fixture.schema.json) gives you
 completion and validation in the editor via the `$schema` key.
 
 ## Run it from the terminal

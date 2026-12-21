@@ -9,6 +9,7 @@
  * what let an install into the selected interpreter replace an editable
  * `compas_timber` there.
  */
+import * as fs from "fs";
 import * as vscode from "vscode";
 
 interface PythonExtensionApi {
@@ -100,6 +101,15 @@ export async function selectInterpreter(pythonPath: string, resource: vscode.Uri
     );
 }
 
+/** A virtual environment's `bin/python`, as shared settings name it, is `Scripts/python.exe` on Windows. */
+function onThisPlatform(pythonPath: string): string {
+  if (process.platform !== "win32" || fs.existsSync(pythonPath)) {
+    return pythonPath;
+  }
+  const here = pythonPath.replace(/[\\/]bin[\\/]python3?$/, "\\Scripts\\python.exe");
+  return fs.existsSync(here) ? here : pythonPath;
+}
+
 export function runEnvironment(resource: vscode.Uri): Promise<RunEnvironment> {
   const config = vscode.workspace.getConfiguration("jointEditor", resource);
   if (config.get<string>("environment", "managed") !== "custom") {
@@ -110,7 +120,7 @@ export function runEnvironment(resource: vscode.Uri): Promise<RunEnvironment> {
   // resolve an interpreter at all - one with no folder open, usually.
   const named = config.get<string>("pythonPath");
   if (named) {
-    return Promise.resolve({ kind: "custom", pythonPath: expandWorkspaceFolder(named, resource) });
+    return Promise.resolve({ kind: "custom", pythonPath: onThisPlatform(expandWorkspaceFolder(named, resource)) });
   }
   return selectedInterpreter(resource).then((pythonPath) => ({ kind: "custom", pythonPath }));
 }

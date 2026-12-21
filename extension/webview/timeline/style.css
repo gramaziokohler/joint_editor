@@ -1,0 +1,980 @@
+/* ---- Shared: fields, rows, buttons ------------------------------------------------- */
+
+.jd-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.jd-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.jd-field > span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.jd-input,
+.jd-panel select,
+.jd-field select {
+  width: 100%;
+  min-width: 0;
+  height: 1.9rem;
+  border: 1px solid var(--input);
+  border-radius: 0.5rem;
+  background: var(--secondary);
+  color: var(--foreground);
+  padding: 0.2rem 0.5rem;
+  font: inherit;
+  outline: none;
+}
+
+textarea.jd-input {
+  height: auto;
+  resize: vertical;
+}
+
+.jd-input:focus,
+.jd-panel select:focus {
+  border-color: #2a78d6;
+}
+
+.jd-mono {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+
+.jd-invalid {
+  border-color: #e34948 !important;
+}
+
+.jd-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jd-grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.jd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.jd-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.jd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.jd-actions button,
+.jd-parameter button,
+.jd-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--secondary);
+  color: var(--foreground);
+  padding: 3px 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.jd-parameter button {
+  padding: 2px 4px;
+}
+
+.jd-actions button:hover:not(:disabled),
+.jd-parameter button:hover:not(:disabled),
+.jd-add-button:hover {
+  border-color: #2a78d6;
+}
+
+.jd-theme button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.jd-danger:hover:not(:disabled) {
+  border-color: #e34948 !important;
+  color: #e34948;
+}
+
+.jd-hint {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.jd-error,
+.jd-warning,
+.jd-note {
+  margin: 0;
+  border-radius: 0.5rem;
+  padding: 4px 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.jd-error {
+  background: color-mix(in srgb, #e34948 14%, transparent);
+  color: #e34948;
+}
+
+.jd-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: color-mix(in srgb, #eda100 18%, transparent);
+}
+
+.jd-note {
+  background: var(--secondary);
+  color: var(--muted-foreground);
+}
+
+.jd-panel code {
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+
+/* ---- Setup ------------------------------------------------------------------------- */
+
+.jd-beam {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 4px solid;
+  border-radius: 8px;
+  padding: 6px 0 6px 8px;
+}
+
+.jd-swatch {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+/* ---- Parameters -------------------------------------------------------------------- */
+
+.jd-parameters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jd-parameter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 6px;
+}
+
+.jd-parameter-selected {
+  border-color: #2a78d6;
+}
+
+.jd-parameter-error {
+  border-color: #e34948;
+}
+
+.jd-name {
+  width: 110px;
+  flex: none;
+}
+
+.jd-equals,
+.jd-value {
+  color: var(--muted-foreground);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.jd-row-small select {
+  width: auto;
+  height: 1.6rem;
+  font-size: 12px;
+}
+
+.jd-description {
+  height: 1.6rem;
+  font-size: 12px;
+}
+
+.jd-help summary {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.jd-help dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.jd-help dd {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+.jd-help p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+/* ---- Step -------------------------------------------------------------------------- */
+
+.jd-step-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jd-timeline-add {
+  position: relative;
+  flex: none;
+}
+
+.jd-add-button {
+  padding: 6px;
+}
+
+.jd-add-menu {
+  position: fixed;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 170px;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  padding: 4px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+.jd-add-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  border-radius: 0.4rem;
+  background: none;
+  color: inherit;
+  padding: 5px 8px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jd-add-menu button:hover {
+  background: var(--secondary);
+}
+
+.jd-add-menu small {
+  padding: 2px 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.jd-steps {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  min-height: 72px;
+  margin: 0;
+  overflow-x: auto;
+  padding: 3px 3px 6px;
+  list-style: none;
+}
+
+/* A step's card: tinted and edged in its category's colour */
+.jd-step {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 5px;
+  width: 156px;
+  border: 1px solid color-mix(in srgb, var(--jd-category) 35%, var(--border));
+  border-left: 5px solid var(--jd-category);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--jd-category) 9%, var(--background));
+  padding: 6px 8px 7px;
+  cursor: grab;
+  user-select: none;
+  transition: box-shadow 0.12s, transform 0.12s;
+}
+
+.jd-step:hover {
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  transform: translateY(-1px);
+}
+
+.jd-step.jd-selected {
+  border-color: var(--jd-category);
+  box-shadow: 0 0 0 2px var(--jd-category), 0 3px 10px rgb(0 0 0 / 0.15);
+}
+
+.jd-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.jd-card-icon {
+  flex: none;
+  color: var(--jd-category);
+}
+
+.jd-card-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.jd-card-output {
+  overflow: hidden;
+  max-width: 100%;
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--jd-category) 18%, transparent);
+  padding: 1px 6px;
+  color: color-mix(in srgb, var(--jd-category) 75%, var(--foreground));
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-card-value {
+  color: var(--foreground);
+}
+
+.jd-card-beam {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-card-beam .jd-swatch {
+  width: 9px;
+  height: 9px;
+}
+
+.jd-card-uses {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.jd-card-uses code {
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  padding: 0 4px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.jd-card-muted {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+/* Status: an error is outlined in red; what didn't run is greyed */
+.jd-step.jd-error {
+  border-color: #e34948;
+  border-left-color: #e34948;
+  background: color-mix(in srgb, #e34948 8%, var(--background));
+}
+
+.jd-step.jd-inactive,
+.jd-step.jd-not_reached {
+  border-style: dashed;
+  border-left-style: solid;
+  opacity: 0.7;
+}
+
+.jd-step.jd-skipped {
+  border-style: dashed;
+  opacity: 0.45;
+}
+
+.jd-step.jd-rolled-back {
+  opacity: 0.35;
+}
+
+.jd-step-number {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.jd-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-step-alert {
+  flex: none;
+  margin-left: auto;
+  color: #e34948;
+}
+
+.jd-add-button {
+  align-self: center;
+}
+
+.jd-timeline .jd-add-button {
+  height: 100%;
+  padding: 10px;
+}
+
+.jd-gap {
+  flex: none;
+  align-self: stretch;
+  width: 3px;
+  border-radius: 2px;
+  background: #2a78d6;
+}
+
+.jd-marker {
+  flex: none;
+  align-self: stretch;
+  width: 7px;
+  border-radius: 3px;
+  background: #eb6834;
+  cursor: ew-resize;
+}
+
+.jd-marker-end {
+  opacity: 0.6;
+}
+
+.jd-empty {
+  align-self: center;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+/* ---- Step: sections, pickers ------------------------------------------------------- */
+
+.jd-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.jd-section h4 {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.jd-section-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jd-field em {
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.jd-choice {
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+.jd-choice .jd-check {
+  white-space: normal;
+}
+
+.jd-unit {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.jd-segments {
+  display: flex;
+  gap: 2px;
+  border-radius: 0.5rem;
+  background: var(--secondary);
+  padding: 2px;
+}
+
+.jd-segments button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: none;
+  color: var(--muted-foreground);
+  padding: 3px 4px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-segments button:hover {
+  color: var(--foreground);
+}
+
+.jd-segments button.jd-picked {
+  border-color: #2a78d6;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.jd-beams button {
+  padding: 5px 6px;
+}
+
+.jd-picker-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--input);
+  border-radius: 0.5rem;
+  background: var(--secondary);
+  color: var(--foreground);
+  padding: 3px 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jd-picker-button:hover {
+  border-color: #2a78d6;
+}
+
+.jd-picker-button .jd-swatch {
+  border: 2px solid;
+}
+
+.jd-picker-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jd-picker-text small {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.jd-picker-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.jd-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2999;
+}
+
+.jd-picker-menu {
+  position: fixed;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  padding: 4px;
+  font-size: 13px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+
+.jd-picker-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 2px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.jd-picker-menu button {
+  border: none;
+  border-radius: 0.4rem;
+  background: none;
+  color: inherit;
+  padding: 4px 8px 4px 26px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jd-picker-menu button:hover {
+  background: var(--secondary);
+}
+
+.jd-picker-menu button.jd-picked {
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 #2a78d6;
+}
+
+/* The pocket's planes: in their pairs, each pair together */
+.jd-box > :nth-child(2n) {
+  margin-top: -4px;
+}
+
+.jd-box > :nth-child(2n + 1):not(:first-child) {
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+
+/* ---- The + menu: the catalogue of steps, by category ------------------------------- */
+
+.jd-catalogue-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2999;
+}
+
+.jd-catalogue {
+  gap: 8px;
+  padding: 10px;
+}
+
+.jd-catalogue-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--input);
+  border-radius: 0.5rem;
+  background: var(--secondary);
+  padding: 4px 8px;
+  color: var(--muted-foreground);
+}
+
+.jd-catalogue-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  outline: none;
+}
+
+.jd-catalogue-columns {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.jd-catalogue-columns section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.jd-catalogue h5 {
+  margin: 0 0 4px;
+  border-bottom: 2px solid var(--jd-category);
+  padding: 2px 8px 4px;
+  color: var(--jd-category);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.jd-catalogue-columns button svg {
+  flex: none;
+  color: var(--jd-category);
+}
+
+.jd-add-menu.jd-catalogue button {
+  white-space: nowrap;
+}
+
+.jd-catalogue-none {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.jd-catalogue footer {
+  min-height: 2.6em;
+  border-top: 1px solid var(--border);
+  padding: 6px 4px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.jd-catalogue footer strong {
+  color: var(--foreground);
+}
+
+.jd-result {
+  color: #7e57c2;
+  font-size: 12px;
+}
+
+.jd-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--secondary);
+  color: var(--foreground);
+  padding: 3px;
+  cursor: pointer;
+}
+
+.jd-add-beam {
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.jd-measurements {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.jd-measurements ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jd-measurements li {
+  display: flex;
+  gap: 6px;
+  border: 1px solid color-mix(in srgb, #7e57c2 40%, transparent);
+  border-radius: 0.5rem;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.jd-beams {
+  flex-wrap: wrap;
+}
+
+.jd-beams button {
+  flex: 1 1 auto;
+}
+
+.jd-field-label {
+  margin-bottom: -4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+/* ---- Picking in the view ------------------------------------------------------------- */
+
+.jd-picker-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+
+.jd-picker-row > .jd-picker-button,
+.jd-picker-row > .jd-grow {
+  flex: 1;
+}
+
+.jd-pick-button {
+  padding: 4px 5px;
+}
+
+.jd-pick-button:hover,
+.jd-pick-button.jd-picked {
+  border-color: #eb6834;
+  color: #eb6834;
+}
+
+.jd-pick-button.jd-picked {
+  background: color-mix(in srgb, #eb6834 15%, var(--background));
+}
+
+.jd-picking {
+  border-style: dashed;
+  border-color: #eb6834;
+  background: color-mix(in srgb, #eb6834 8%, var(--background));
+  cursor: default;
+}
+
+.jd-picking .jd-picker-text small {
+  color: #eb6834;
+}
+
+.jd-picking-hint {
+  color: #eb6834;
+  font-size: 11px;
+}
+
+/* ---- Parameter sliders ------------------------------------------------------------------- */
+
+.jd-slider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jd-slider input[type="range"] {
+  min-width: 0;
+  accent-color: #2a78d6;
+}
+
+.jd-slider .jd-bound {
+  width: 3.6rem;
+  flex: none;
+  height: 1.6rem;
+  padding: 0.1rem 0.3rem;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ---- Machining values ---------------------------------------------------------------------- */
+
+.jd-machining {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jd-machining-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.jd-machining dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 10px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.jd-machining dt {
+  color: var(--muted-foreground);
+}
+
+.jd-machining dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ---- Dimensions in the view --------------------------------------------------------------- */
+
+.jd-dimension-labels {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.jd-dimension-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1px solid #7e57c2;
+  border-radius: 0.4rem;
+  background: var(--je-surface);
+  color: var(--je-text);
+  padding: 1px 6px;
+  font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.jd-dimension-label.jd-dimension-selected {
+  border-color: #eb6834;
+}

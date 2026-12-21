@@ -21,6 +21,15 @@ const movedCount = ref(0);
 /** The last two groups of every beam mesh's guid (`BEAM_GUID_TAIL` in viewport.py). */
 const BEAM_GUID_TAIL = "bea3-000000000000";
 
+/** Where `point` of `object`, or of something inside it, is with every moved beam put back. */
+export function atHome(object: THREE.Object3D, point: THREE.Vector3): THREE.Vector3 {
+  for (let moved: THREE.Object3D | null = object; moved; moved = moved.parent) {
+    const start = home.get(moved) ?? followerHome.get(moved);
+    if (start) return point.clone().applyMatrix4(moved.matrix.clone().invert()).applyMatrix4(start);
+  }
+  return point.clone();
+}
+
 function place(object: THREE.Object3D, matrix: THREE.Matrix4): void {
   matrix.decompose(object.position, object.quaternion, object.scale);
   object.updateMatrix();

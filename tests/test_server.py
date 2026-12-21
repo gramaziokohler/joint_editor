@@ -113,6 +113,12 @@ class _FakeViewport:
     def show(self, **_):
         pass
 
+    def color_by_role(self, on):
+        pass
+
+    def show_timeline(self, marks):
+        pass
+
 
 class _FakeWorker:
     """Records every Run; `broken` sources fail the way a module that does not load does."""
@@ -132,6 +138,9 @@ class _FakeWorker:
         self.before_run()
         failure = SyntaxFailure(message="broken", line=1) if "broken" in source else None
         return RunResult(beams=(), load_failure=failure)
+
+    def check(self, source, fixture, *, filename):
+        return None
 
 
 class _Editor:
@@ -164,11 +173,15 @@ class _Editor:
 
 
 class _Wire:
+    """Keeps what the Runs send; the panels' own state follows every one of them, and is tested in `test_timeline`."""
+
     def __init__(self):
         self.sent: list[dict] = []
         self.arrived = threading.Event()
 
     def send(self, message):
+        if message["event"] == "timeline":
+            return
         self.sent.append(message)
         self.arrived.set()
 

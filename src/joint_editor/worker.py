@@ -55,6 +55,8 @@ if TYPE_CHECKING:
 
     from joint_editor.fixture import Fixture
     from joint_editor.probes import Probe
+    from joint_editor.timeline.view import Pick
+    from joint_editor.timeline.view import TimelineView
 
 logger = logging.getLogger(__name__)
 
@@ -325,6 +327,22 @@ class Worker:
             {"filename": filename},
             dead=lambda message: Evaluation(text=message, ok=False),
         )
+
+    def check(self, source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> str | None:
+        """`joint_editor.run.check` in the subprocess; a death is what went wrong."""
+        return self._call("check", (source, fixture), {"filename": filename}, dead=lambda message: message)
+
+    def timeline_view(self, design: dict, fixture: Fixture, selected: str | None) -> TimelineView | None:
+        """`joint_editor.timeline.view.view` in the subprocess; `None` if it never came back."""
+        return self._call("timeline_view", (design, fixture, selected), {}, dead=lambda _: None)
+
+    def timeline_pick(self, design: dict, fixture: Fixture, request: dict) -> Pick | None:
+        """`joint_editor.timeline.view.pick` in the subprocess; `None` if it never came back."""
+        return self._call("timeline_pick", (design, fixture, request), {}, dead=lambda _: None)
+
+    def timeline_point_at(self, design: dict, fixture: Fixture, ref: str) -> Any:
+        """`joint_editor.timeline.view.point_at` in the subprocess; `None` if it never came back."""
+        return self._call("timeline_point_at", (design, fixture, ref), {}, dead=lambda _: None)
 
     def _call(
         self, name: str, args: tuple, kwargs: dict, *, dead: Callable[[str], Any], timeout: float | None = None

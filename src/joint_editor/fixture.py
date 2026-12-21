@@ -76,6 +76,24 @@ class BeamSpec:
 
 
 @dataclass(frozen=True)
+class NamedFixture:
+    """One of the Fixtures a joint is tried against (ADR-0019).
+
+    `own` is whether it is in the module's Fixture file, and so the
+    developer's to change; the others ship with the tool.
+    """
+
+    name: str
+    fixture: Fixture
+    own: bool = False
+
+    @property
+    def id(self) -> str:
+        """What tells it apart from every other one offered: an own and a shipped one may share a name."""
+        return f"{'own' if self.own else 'stock'}:{self.name}"
+
+
+@dataclass(frozen=True)
 class Fixture:
     """The complete non-code input to a Run.
 
@@ -94,8 +112,10 @@ class Fixture:
     @classmethod
     def from_dict(cls, data: dict) -> Fixture:
         """Rebuild a Fixture from its `to_dict` form."""
+        # A file may hold only named Fixtures (ADR-0019); the first is the one it stands for.
+        beams = data["beams"] if "beams" in data else data["fixtures"][0]["beams"]
         return cls(
-            beams=tuple(BeamSpec.from_dict(b) for b in data["beams"]),
+            beams=tuple(BeamSpec.from_dict(b) for b in beams),
             role_bindings=dict(data.get("role_bindings", {})),
             params=dict(data.get("params", {})),
             joint_class=data.get("joint_class"),

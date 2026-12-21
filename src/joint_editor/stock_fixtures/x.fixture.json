@@ -1,14 +1,39 @@
 {
-  "beams": [
+  "fixtures": [
     {
-      "centerline": [[500, -500, 0], [500, 500, 0]],
-      "width": 60,
-      "height": 120
+      "name": "90\u00b0",
+      "beams": [
+        {"centerline": [[500, -500, 0], [500, 500, 0]], "width": 60, "height": 120},
+        {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 60, "height": 120}
+      ]
     },
     {
-      "centerline": [[0, 0, 0], [1000, 0, 0]],
-      "width": 60,
-      "height": 120
+      "name": "60\u00b0",
+      "beams": [
+        {"centerline": [[250, -433, 0], [750, 433, 0]], "width": 60, "height": 120},
+        {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 60, "height": 120}
+      ]
+    },
+    {
+      "name": "45\u00b0",
+      "beams": [
+        {"centerline": [[146.4, -353.6, 0], [853.6, 353.6, 0]], "width": 60, "height": 120},
+        {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 60, "height": 120}
+      ]
+    },
+    {
+      "name": "Sloped 15\u00b0",
+      "beams": [
+        {"centerline": [[500, -483, -129.4], [500, 483, 129.4]], "width": 60, "height": 120, "z_vector": [0, -0.258819, 0.965926]},
+        {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 60, "height": 120}
+      ]
+    },
+    {
+      "name": "Thin on thick",
+      "beams": [
+        {"centerline": [[500, -500, 0], [500, 500, 0]], "width": 60, "height": 100},
+        {"centerline": [[0, 0, 0], [1000, 0, 0]], "width": 100, "height": 160}
+      ]
     }
   ]
 }

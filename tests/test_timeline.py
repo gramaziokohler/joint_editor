@@ -1,0 +1,382 @@
+"""The timeline and the Fixture sets, from the design in a file to what the bridge answers (ADR-0019, ADR-0020)."""
+
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+
+from joint_editor import fixture_file
+from joint_editor import server
+from joint_editor.cli import main
+from joint_editor.fixture import Fixture
+from joint_editor.run import run
+from joint_editor.server import Bridge
+from joint_editor.situation import arrange
+from joint_editor.situation import situation
+from joint_editor.stock import fixtures_for
+from joint_editor.stock import stock_fixtures
+from joint_editor.timeline.codegen import generate
+from joint_editor.timeline.edits import EditError
+from joint_editor.timeline.session import TimelineSession
+from joint_editor.timeline.source import design_in
+from joint_editor.timeline.source import untouched
+from joint_editor.timeline.templates import TEMPLATES
+from joint_editor.timeline.view import view
+
+PATH = "joint.py"
+
+
+def _design(template="t_butt"):
+    return TEMPLATES[template][2]()
+
+
+def _source(template="t_butt"):
+    return generate(_design(template)).source
+
+
+# --- Fixture sets ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("topology", ["TOPO_T", "TOPO_L", "TOPO_X"])
+def test_every_stock_topology_comes_with_several_fixtures(topology):
+    assert len(stock_fixtures(topology)) >= 5
+
+
+@pytest.mark.parametrize(("angle", "slope"), [(90, 0), (60, 0), (45, 30)])
+def test_beams_are_put_at_the_angle_and_slope_they_are_asked_for(angle, slope):
+    beams = arrange(stock_fixtures("TOPO_T")[0].fixture.beams, angle=angle, slope=slope)
+
+    meeting = situation(beams)
+    assert (meeting.angle, meeting.slope) == (pytest.approx(angle), pytest.approx(slope))
+
+
+def test_own_fixtures_come_before_the_stock_ones_and_keep_the_rest_of_the_file(tmp_path):
+    path = tmp_path / "joint.fixture.json"
+    beams = stock_fixtures("TOPO_T")[0].fixture.beams
+    fixture_file.add_fixture(path, "Roof", beams)
+    data = json.loads(path.read_text())
+    path.write_text(json.dumps({**data, "params": {"gap": 3}}))
+
+    assert fixture_file.add_fixture(path, "Roof", beams) == "Roof 2"
+    fixture_file.rename_fixture(path, "Roof 2", "Floor")
+
+    offered = fixtures_for(_source(), path)
+    assert [one.name for one in offered[:2]] == ["Roof", "Floor"]
+    assert offered[0].fixture.params == {"gap": 3}
+    assert not offered[2].own
+
+
+def test_a_file_of_fixtures_only_is_a_fixture_by_its_first(tmp_path):
+    path = tmp_path / "joint.fixture.json"
+    fixture_file.add_fixture(path, "Roof", stock_fixtures("TOPO_T")[0].fixture.beams)
+
+    assert len(Fixture.from_json(path).beams) == 2
+
+
+def test_removing_the_last_fixture_removes_the_file(tmp_path):
+    path = tmp_path / "joint.fixture.json"
+    fixture_file.add_fixture(path, "Roof", stock_fixtures("TOPO_T")[0].fixture.beams)
+
+    fixture_file.remove_fixture(path, "Roof")
+
+    assert not path.exists()
+
+
+# --- A file that generates and reads back -------------------------------------
+
+
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_a_template_reads_back_untouched_and_runs(template):
+    source = _source(template)
+    design = design_in(source)
+
+    assert untouched(source, design)
+    topology = design["topology"]
+    result = run(source, stock_fixtures(f"TOPO_{topology}")[0].fixture, filename=PATH)
+    assert result.load_failure is None
+    # A finding about this one template, not about the timeline: see ADR-0020.
+    if template != "pegged_tenon":
+        assert all(step["status"] == "ok" for step in _statuses(design, topology))
+
+
+def _statuses(design, topology):
+    shown = view(design, stock_fixtures(f"TOPO_{topology}")[0].fixture, None)
+    return [{"status": status} for status in shown.state["status"].values()]
+
+
+def test_reformatting_is_not_a_hand_edit_but_a_comment_is():
+    source = _source()
+    design = design_in(source)
+
+    assert untouched(source.replace("\n\n\n", "\n\n"), design)
+    assert not untouched(source + "# mine\n", design)
+
+
+def test_a_new_joint_on_the_timeline_is_one_untouched_file(tmp_path, capsys):
+    path = tmp_path / "corner_joint.py"
+
+    assert main(["new", str(path), "--timeline", "l_miter"]) == 0
+
+    source = path.read_text(encoding="utf-8")
+    design = design_in(source)
+    assert design["name"] == "CornerJoint"
+    assert untouched(source, design)
+    assert list(tmp_path.iterdir()) == [path]
+    assert main(["new", str(path), "--timeline", "l_miter"]) == 1
+
+
+# --- The session ---------------------------------------------------------------
+
+
+def _session(source=None):
+    session = TimelineSession()
+    session.follow(PATH, source or _source())
+    return session
+
+
+def test_a_module_that_never_had_a_timeline_is_code():
+    assert _session("x = 1\n").mode == "code"
+
+
+def test_a_hand_edit_locks_the_timeline_and_taking_it_back_unlocks_it():
+    session = _session()
+
+    session.follow(PATH, _source() + "# mine\n")
+    assert session.mode == "locked"
+    assert session.edit("add_step", {"kind": "plane"}) is None
+
+    session.follow(PATH, _source())
+    assert session.active
+
+
+def test_going_back_to_the_timeline_drops_the_hand_edits():
+    session = _session(_source() + "# mine\n")
+
+    assert session.edit("back_to_timeline", {}) == _source()
+
+
+def test_a_syntax_error_mid_keystroke_keeps_the_design_to_go_back_to():
+    session = _session()
+
+    session.follow(PATH, _source().replace("class ", "clas "))
+
+    assert session.mode == "locked"
+    assert session.edit("back_to_timeline", {}) == _source()
+
+
+@pytest.mark.parametrize(
+    ("action", "data"),
+    [
+        ("set_design", {"field": "name", "value": "not a name"}),
+        ("set_design", {"field": "roles", "value": ["main beam", "cross_beam"]}),
+        ("set_parameter", {"index": 0, "field": "name", "value": "class"}),
+    ],
+)
+def test_an_edit_that_would_break_the_file_is_refused(action, data):
+    session = _session(_source("tenon_mortise"))
+
+    with pytest.raises(EditError, match="can't be a name"):
+        session.edit(action, data)
+
+    assert session.design == _design("tenon_mortise")
+
+
+@pytest.mark.parametrize("value", ["", "main_beam.", "1 +", ")", "'", "import os"])
+def test_a_half_typed_expression_leaves_a_timeline_that_can_be_mended(value):
+    session = _session(_source("tenon_mortise"))
+
+    session.follow(PATH, session.edit("set_parameter", {"index": 0, "field": "expression", "value": value}))
+
+    assert session.active
+
+
+def test_a_slider_drag_is_one_step_to_undo():
+    session = _session(_source("tenon_mortise"))
+    for value in ("41", "42", "43"):
+        data = {"index": 0, "field": "expression", "value": value, "merge": "parameter 0"}
+        session.follow(PATH, session.edit("set_parameter", data))
+
+    assert session.edit("undo", {}) == _source("tenon_mortise")
+
+
+# --- The bridge ------------------------------------------------------------------
+
+
+class _Viewport:
+    def __init__(self):
+        self.pushed, self.marks = [], ()
+
+    def push(self, result):
+        self.pushed.append(result)
+
+    def show_timeline(self, marks):
+        self.marks = marks
+
+    def beam_index(self, guid):
+        return {"main": 0, "cross": 1}.get(guid)
+
+    def forget_beams(self):
+        pass
+
+    def show(self, **_):
+        pass
+
+    def hide_ref_sides(self):
+        pass
+
+    show_ref_sides = hide_ref_sides
+
+    def color_by_role(self, on):
+        self.by_role = on
+
+    def point_at(self, geometry):
+        self.pointed_at = geometry
+
+
+class _Wire:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, message):
+        self.sent.append(message)
+
+    def last(self, event):
+        return next((one for one in reversed(self.sent) if one["event"] == event), None)
+
+
+class _Editor:
+    """A module on its timeline, with a real Worker behind the bridge, and an editor that applies what it is sent."""
+
+    def __init__(self, bridge, folder):
+        self.bridge, self.folder, self.wire = bridge, folder, bridge._wire
+        self.path = folder / "joint.py"
+        self.source = _source()
+
+    def run(self):
+        return self.bridge.handle_run(
+            {
+                "module_path": str(self.path),
+                "module_source": self.source,
+                "fixture_path": str(self.folder / "joint.fixture.json"),
+                "fuse_seconds": 0,
+            }
+        )
+
+    def act(self, action, **data):
+        self.wire.sent.clear()
+        answer = self.bridge.handle_timeline({"action": action, "data": data})
+        rewrite = self.wire.last("rewrite")
+        if rewrite:
+            self.source = rewrite["source"]
+        return answer
+
+    @property
+    def state(self):
+        message = self.wire.last("timeline")
+        return message and message["state"]
+
+    def until(self, settled):
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if self.state and settled(self.state):
+                return self.state
+            time.sleep(0.02)
+        pytest.fail(f"never came: {self.state}")
+
+
+@pytest.fixture
+def editor(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.Viewport, "connect", lambda **_: _Viewport())
+    bridge = Bridge(_Wire(), host="", port=0)
+    yield _Editor(bridge, tmp_path)
+    bridge.close()
+
+
+def _checked(state):
+    return all(one["status"] != "pending" for one in state["fixtures"]["list"])
+
+
+def test_a_timeline_is_drawn_and_tried_on_every_fixture(editor):
+    assert editor.run()["pushed"]
+
+    state = editor.until(_checked)
+    assert state["mode"] == "timeline"
+    assert set(state["view"]["status"].values()) == {"ok"}
+    assert [one["status"] for one in state["fixtures"]["list"]] == ["ok"] * 5
+    assert editor.bridge._viewport.by_role
+
+
+def test_an_edit_in_the_panels_rewrites_the_file_into_a_timeline_again(editor):
+    editor.run()
+
+    answer = editor.act("add_step", kind="plane")
+
+    assert answer["notice"] is None
+    design = design_in(editor.source)
+    assert untouched(editor.source, design)
+    assert len(design["steps"]) == len(_design()["steps"]) + 1
+    assert editor.wire.last("highlight")["lines"] is not None
+
+
+def test_moving_to_another_fixture_leaves_the_file_alone(editor):
+    editor.run()
+    other = editor.until(_checked)["fixtures"]["list"][1]["id"]
+
+    editor.act("fixture", id=other)
+
+    state = editor.until(lambda state: state["fixtures"]["chosen"] == other)
+    assert state["fixtures"]["form"]["angle"] == pytest.approx(60)
+    assert editor.wire.last("rewrite") is None
+    assert not (editor.folder / "joint.fixture.json").exists()
+
+
+def test_a_stock_fixture_is_duplicated_to_be_changed(editor):
+    editor.run()
+
+    assert "duplicate" in editor.act("fixture_set", field="angle", value=70)["notice"]
+
+    editor.act("fixture_copy")
+    editor.until(lambda state: (state["fixtures"]["chosen"] or "").startswith("own:"))
+    editor.act("fixture_set", field="angle", value=70)
+    state = editor.until(lambda state: state["fixtures"]["form"]["angle"] == pytest.approx(70))
+    editor.act("fixture_set", field="width", value=90, index=1)
+    state = editor.until(lambda state: state["fixtures"]["form"]["beams"][1]["width"] == 90)
+    assert state["fixtures"]["form"]["angle"] == pytest.approx(70)
+
+
+def test_hand_edited_code_still_runs_with_the_timeline_locked(editor):
+    editor.source += "# mine\n"
+
+    assert editor.run()["pushed"]
+
+    assert editor.state["mode"] == "locked"
+    assert editor.state["design"] is None
+    assert not editor.bridge._viewport.by_role
+    assert editor.until(_checked)
+
+    editor.act("back_to_timeline")
+    assert editor.source == _source()
+
+
+def test_an_action_the_design_does_not_allow_says_why(editor):
+    editor.run()
+
+    answer = editor.act("set_design", field="topology", value="Q")
+
+    assert "topology" in answer["notice"]
+    assert editor.source == _source()
+
+
+def test_a_joint_of_three_beams_is_drawn_on_its_own(editor):
+    # No topology of three beams has a Stock Fixture: the beams it was drawn with are the one it has.
+    editor.run()
+    editor.act("add_beam")
+
+    state = editor.until(lambda state: [one["name"] for one in state["fixtures"]["list"]] == ["As drawn"])
+
+    assert len(state["design"]["roles"]) == 3
+    assert editor.run()["pushed"]
+    assert editor.state["mode"] == "timeline"
+    assert len(editor.bridge._viewport.pushed[-1].beams) == 3

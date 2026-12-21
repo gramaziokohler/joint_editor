@@ -12,6 +12,42 @@ from pathlib import Path
 
 FIXTURE_SCHEMA_FILENAME = "fixture.schema.json"
 
+_BEAMS_SCHEMA = {
+    "type": "array",
+    "minItems": 1,
+    "items": {
+        "type": "object",
+        "required": ["centerline", "width", "height"],
+        "additionalProperties": False,
+        "properties": {
+            "centerline": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {"type": "number"},
+                },
+                "description": "[start, end] points, each [x, y, z].",
+            },
+            "width": {"type": "number", "exclusiveMinimum": 0},
+            "height": {"type": "number", "exclusiveMinimum": 0},
+            "z_vector": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {"type": "number"},
+                "description": (
+                    "[x, y, z]: the direction the beam's height points in. Leave it out for "
+                    "compas_timber's default, which suits beams lying in a horizontal plane."
+                ),
+            },
+        },
+    },
+}
+
 FIXTURE_JSON_SCHEMA = {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "Joint Editor Fixture",
@@ -20,43 +56,20 @@ FIXTURE_JSON_SCHEMA = {
         "Role Bindings, and joint constructor parameters."
     ),
     "type": "object",
-    "required": ["beams"],
+    "anyOf": [{"required": ["beams"]}, {"required": ["fixtures"]}],
     "additionalProperties": False,
     "properties": {
         "$schema": {"type": "string"},
-        "beams": {
+        "beams": _BEAMS_SCHEMA,
+        "fixtures": {
             "type": "array",
             "minItems": 1,
+            "description": "Named situations the joint is tried against, besides the ones the tool ships.",
             "items": {
                 "type": "object",
-                "required": ["centerline", "width", "height"],
+                "required": ["name", "beams"],
                 "additionalProperties": False,
-                "properties": {
-                    "centerline": {
-                        "type": "array",
-                        "minItems": 2,
-                        "maxItems": 2,
-                        "items": {
-                            "type": "array",
-                            "minItems": 3,
-                            "maxItems": 3,
-                            "items": {"type": "number"},
-                        },
-                        "description": "[start, end] points, each [x, y, z].",
-                    },
-                    "width": {"type": "number", "exclusiveMinimum": 0},
-                    "height": {"type": "number", "exclusiveMinimum": 0},
-                    "z_vector": {
-                        "type": "array",
-                        "minItems": 3,
-                        "maxItems": 3,
-                        "items": {"type": "number"},
-                        "description": (
-                            "[x, y, z]: the direction the beam's height points in. Leave it out for "
-                            "compas_timber's default, which suits beams lying in a horizontal plane."
-                        ),
-                    },
-                },
+                "properties": {"name": {"type": "string", "minLength": 1}, "beams": _BEAMS_SCHEMA},
             },
         },
         "role_bindings": {

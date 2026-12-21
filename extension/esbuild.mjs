@@ -4,7 +4,9 @@
 // its one source, into the media the webview loads (ADR-0017).
 import * as esbuild from "esbuild";
 import { execSync } from "node:child_process";
-import { cpSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, readFileSync, rmSync } from "node:fs";
+import * as sfc from "vue/compiler-sfc";
 
 rmSync("out", { recursive: true, force: true });
 rmSync("media/overlay", { recursive: true, force: true });
@@ -28,7 +30,23 @@ const extension = {
   logLevel: "info",
 };
 
+// The panels are single-file components with `<script setup>` and no `<style>`: Vue's own compiler
+// makes one module of each, so this is all the plugin they need.
+const vue = {
+  name: "vue",
+  setup(build) {
+    build.onLoad({ filter: /\.vue$/ }, ({ path }) => {
+      const { descriptor, errors } = sfc.parse(readFileSync(path, "utf8"), { filename: path });
+      if (errors.length) return { errors: errors.map(({ message }) => ({ text: message, location: { file: path } })) };
+      const id = createHash("sha256").update(path).digest("hex").slice(0, 8);
+      const { content } = sfc.compileScript(descriptor, { id, inlineTemplate: true });
+      return { contents: content, loader: "ts" };
+    });
+  },
+};
+
 const viewer = {
+  plugins: [vue],
   entryPoints: ["webview/index.ts"],
   bundle: true,
   format: "esm",

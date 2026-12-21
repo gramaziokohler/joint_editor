@@ -68,12 +68,18 @@ export interface BufferEdit {
 }
 
 /**
- * What the bridge says without being asked. Both come from a Knob drag: the
- * developer is turning a slider in the browser, and nothing on this side
- * requested any of it.
+ * What the bridge says without being asked. Most come from the viewport: the
+ * developer is turning a slider or changing a step there, and nothing on this
+ * side requested any of it.
  */
 export interface BridgeEvents {
   onEdit(edit: BufferEdit): void;
+  /** The timeline changed the module (ADR-0020): `source` is all of its text. */
+  onRewrite(path: string, source: string): void;
+  /** The selected step's lines, 1-based and inclusive; `null` for none. */
+  onHighlight(path: string, lines: [number, number] | null): void;
+  /** What the panels around the view show. Passed on as it is. */
+  onTimeline(state: unknown): void;
   onDiagnostics(path: string, diagnostics: RunDiagnostic[]): void;
   /**
    * The bridge died on its own - a crash, a killed process, a port it could
@@ -193,6 +199,18 @@ export class PythonBridge implements vscode.Disposable {
       this.events.onEdit(message as unknown as BufferEdit);
       return;
     }
+    if (message.event === "rewrite") {
+      this.events.onRewrite(message.path as string, message.source as string);
+      return;
+    }
+    if (message.event === "highlight") {
+      this.events.onHighlight(message.path as string, message.lines as [number, number] | null);
+      return;
+    }
+    if (message.event === "timeline") {
+      this.events.onTimeline(message.state);
+      return;
+    }
     if (message.event === "diagnostics") {
       this.events.onDiagnostics(
         message.path as string,
@@ -262,9 +280,14 @@ export class PythonBridge implements vscode.Disposable {
    * Relays one of the viewport overlay's requests - its poll, or an
    * interaction - and resolves to the panel state the bridge answers with.
    * The overlay used to fetch these over HTTP from the viewer's own port;
-   * the webview has no such port (ADR-0017).
+   * the webview has no such port (ADR-0017). A `timeline` action is answered
+   * with the whole message: what could not be done, and what was pointed at.
    */
   async panel(cmd: PanelCommand, body: Record<string, unknown>): Promise<unknown> {
+    if (cmd === "timeline") {
+      const { notice, pick } = await this.send(cmd, body);
+      return { notice, pick };
+    }
     // The poll goes twice a second for as long as the viewport is open - not worth a log line each.
     return (await this.send(cmd, body, cmd === "panel")).state;
   }

@@ -8,6 +8,7 @@ run. No VS Code involved.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -23,7 +24,9 @@ from joint_editor.starter import DEFAULT_FIXTURE_SUFFIX
 from joint_editor.starter import InvalidModuleNameError
 from joint_editor.starter import StarterExistsError
 from joint_editor.starter import scaffold
+from joint_editor.starter import scaffold_timeline
 from joint_editor.stock import choose_fixture
+from joint_editor.timeline.templates import TEMPLATES
 from joint_editor.viewport import DEFAULT_HOST
 from joint_editor.viewport import DEFAULT_PORT
 from joint_editor.viewport import Viewport
@@ -112,8 +115,18 @@ def _params(args: argparse.Namespace) -> int:
     return 0
 
 
+def _templates() -> int:
+    """Print what `new --timeline` can start from, as JSON, for the extension's list."""
+    rows = [{"key": key, "label": label, "detail": detail} for key, (label, detail, _) in TEMPLATES.items()]
+    print(json.dumps(rows))
+    return 0
+
+
 def _new(args: argparse.Namespace) -> int:
     try:
+        if args.timeline is not None:
+            print(scaffold_timeline(args.module, args.timeline))
+            return 0
         module_path, fixture_path = scaffold(args.module, fixture_suffix=args.fixture_suffix)
     except (InvalidModuleNameError, StarterExistsError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -174,6 +187,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=f"What replaces .py in the Fixture's filename (default {DEFAULT_FIXTURE_SUFFIX}).",
     )
 
+    new_parser.add_argument(
+        "--timeline",
+        choices=list(TEMPLATES),
+        help="Start from this template and edit it on the timeline, instead of from the Starter.",
+    )
+    subparsers.add_parser("templates", help="List the timeline's templates, as JSON.")
+
     args = parser.parse_args(argv)
 
     if args.command == "run":
@@ -182,6 +202,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _params(args)
     if args.command == "new":
         return _new(args)
+    if args.command == "templates":
+        return _templates()
 
     return 0
 

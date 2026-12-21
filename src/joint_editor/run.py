@@ -50,6 +50,7 @@ from joint_editor.analysis import analyse
 from joint_editor.loader import AmbiguousJointClassError
 from joint_editor.loader import NoJointClassFoundError
 from joint_editor.loader import select_joint_class
+from joint_editor.loop import diagnostics_from_result
 from joint_editor.params import guess_role_bindings
 from joint_editor.params import joint_params
 from joint_editor.probes import OBSERVER
@@ -69,6 +70,13 @@ from joint_editor.result import ProbeObservation
 from joint_editor.result import RefSideFrame
 from joint_editor.result import RunResult
 from joint_editor.result import SyntaxFailure
+
+# The Worker calls what it is asked for by its name in this module: the timeline's, too (ADR-0020).
+from joint_editor.timeline.view import pick as timeline_pick
+from joint_editor.timeline.view import point_at as timeline_point_at
+from joint_editor.timeline.view import view as timeline_view
+
+__all__ = ["check", "evaluate", "run", "timeline_pick", "timeline_point_at", "timeline_view"]
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -417,6 +425,22 @@ def _run_joint(joint_class: type, fixture: Fixture, collector: _DebugCollector, 
         probes=tuple(collector.probes),
         analysis=analyse(beams, _beam_names(fixture)),
     )
+
+
+def check(source: str, fixture: Fixture, *, filename: str = "<joint_module>") -> str | None:
+    """What goes wrong when the joint is Run against `fixture`, or `None` if nothing does (ADR-0019).
+
+    Only whether the joint could be made and cut, in the words its diagnostics
+    would use. Whether it is a good joint there is for whoever looks at it
+    (ADR-0007).
+    """
+    try:
+        result = run(source, fixture, filename=filename)
+    except (NoJointClassFoundError, AmbiguousJointClassError) as exc:
+        return str(exc)
+    undrawn = {failure.message for failure in result.debug_mark_failures}
+    problems = [found.message for found in diagnostics_from_result(result) if found.message not in undrawn]
+    return problems[0] if problems else None
 
 
 # How much of a value's `repr` an agent gets back: more than the Panel's one

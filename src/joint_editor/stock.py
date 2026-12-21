@@ -12,18 +12,28 @@ it starts. That is why the topology is read from the source
 (`joint_editor.outline`) rather than from the loaded class, with one
 exception - a class that inherits its topology from an imported
 `compas_timber` joint, which only `compas_timber` itself can answer for.
+
+There is more than one Stock Fixture per topology (ADR-0019): the joint is
+drawn against one and tried against all of them, along with the module's own
+(`fixtures_for`). The first is the one a module with none of its own opens on.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import replace
 from importlib import resources
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from joint_editor.fixture import Fixture
+from joint_editor.fixture_file import own_fixtures
 from joint_editor.outline import outline
 
-# The topologies that have a Stock Fixture, and the file each one is in.
+if TYPE_CHECKING:
+    from joint_editor.fixture import NamedFixture
+
+# The topologies that have Stock Fixtures, and the file each one's are in.
 STOCK_FIXTURES = {
     "TOPO_L": "l.fixture.json",
     "TOPO_T": "t.fixture.json",
@@ -62,13 +72,19 @@ class FixtureChoice:
         return self.label.startswith("stock ")
 
 
-def stock_fixture(topology: str) -> Fixture | None:
-    """The Stock Fixture for `topology` (e.g. `"TOPO_T"`), or `None` if there is none."""
+def stock_fixtures(topology: str) -> tuple[NamedFixture, ...]:
+    """The Stock Fixtures for `topology` (e.g. `"TOPO_T"`), the default one first; none if it has none."""
     filename = STOCK_FIXTURES.get(topology)
     if filename is None:
-        return None
+        return ()
     with resources.as_file(resources.files("joint_editor") / "stock_fixtures" / filename) as path:
-        return Fixture.from_json(path)
+        return tuple(replace(named, own=False) for named in own_fixtures(path))
+
+
+def stock_fixture(topology: str) -> Fixture | None:
+    """The Stock Fixture a joint of `topology` opens on, or `None` if there is none."""
+    found = stock_fixtures(topology)
+    return found[0].fixture if found else None
 
 
 def _short(topology: str) -> str:
@@ -93,6 +109,32 @@ def _imported_topology(base: str) -> str | None:
     # What `Joint` itself declares, and so what a joint that never said
     # inherits. Not a topology anything could be built for.
     return None if name == UNKNOWN else name
+
+
+def _topologies(source: str) -> dict[str, str | None]:
+    """Each joint class in `source` and the topology it supports, if it or its base says."""
+    return {c.name: c.topology or next(filter(None, map(_imported_topology, c.bases)), None) for c in outline(source)}
+
+
+def fixtures_for(source: str, paired_path: str | Path) -> tuple[NamedFixture, ...]:
+    """Every Fixture the joint in `source` is tried against: the module's own, then the stock ones.
+
+    The stock ones take the module's parameters and Role Bindings, so the
+    joint is the same one everywhere and only the beams differ. They are left
+    out where they cannot apply: a topology without any, or Role Bindings for
+    another number of beams.
+    """
+    own = own_fixtures(paired_path)
+    known = set(filter(None, _topologies(source).values())) - {UNKNOWN}
+    stock = stock_fixtures(next(iter(known))) if len(known) == 1 else ()
+    if own:
+        shared = own[0].fixture
+        if len(shared.role_bindings or shared.beams) != 2:  # noqa: PLR2004 - every stock one has two beams
+            return own
+        stock = tuple(
+            replace(named, fixture=replace(shared, beams=named.fixture.beams)) for named in stock
+        )
+    return (*own, *stock)
 
 
 def choose_fixture(source: str, paired_path: str | Path, fallback: FixtureChoice | None = None) -> FixtureChoice:
@@ -129,7 +171,7 @@ def choose_fixture(source: str, paired_path: str | Path, fallback: FixtureChoice
         # Nothing to pick a topology from; the Run says why.
         return FixtureChoice(NO_BEAMS, "none")
 
-    topologies = {c.name: c.topology or next(filter(None, map(_imported_topology, c.bases)), None) for c in classes}
+    topologies = _topologies(source)
     known = set(filter(None, topologies.values())) - {UNKNOWN}
     fixture = stock_fixture(next(iter(known))) if len(known) == 1 else None
     if fixture is None:

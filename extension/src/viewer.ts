@@ -27,8 +27,12 @@ const REPLAY_LIMIT_BYTES = 256 * 1024 * 1024;
 // How long the webview has to answer a snapshot, a page loading for the first time included.
 const SNAPSHOT_TIMEOUT_MS = 15_000;
 
-/** The overlay's two requests, the only ones the webview may relay to the bridge. */
-export type PanelCommand = "panel" | "panel_event";
+/**
+ * What the webview may ask of the bridge: the overlay's poll and interactions, and the actions of
+ * the panels around the view (`webview/timeline`).
+ */
+const PANEL_COMMANDS = ["panel", "panel_event", "timeline"] as const;
+export type PanelCommand = (typeof PANEL_COMMANDS)[number];
 
 /**
  * The WebSocket the bridge pushes geometry into. Started once and kept for
@@ -124,6 +128,11 @@ export class ViewerPanel implements vscode.Disposable {
     server.onFrame = (bytes) => this.post({ type: "dispatch", bytes: exactBuffer(bytes) });
   }
 
+  /** Whether it is open, but behind the tab shown in `column`. */
+  coveredIn(column: vscode.ViewColumn | undefined): boolean {
+    return this.panel !== undefined && !this.panel.visible && this.panel.viewColumn === column;
+  }
+
   open(): void {
     if (this.panel) {
       this.panel.reveal(vscode.ViewColumn.Beside, true);
@@ -172,6 +181,14 @@ export class ViewerPanel implements vscode.Disposable {
     });
   }
 
+  /**
+   * What the panels around the view show, whole. One sent while the viewport is closed is not
+   * kept: the page asks for it when it opens.
+   */
+  showTimeline(state: unknown): void {
+    this.post({ type: "timeline", state });
+  }
+
   /** Empties the scene, along with the replay a reopened webview would be filled from. */
   reset(): void {
     this.server.clear();
@@ -207,11 +224,11 @@ export class ViewerPanel implements vscode.Disposable {
       const queued = this.pending;
       this.pending = [];
       queued.forEach((queuedMessage) => this.post(queuedMessage));
-    } else if (message.type === "panel" && (message.cmd === "panel" || message.cmd === "panel_event")) {
+    } else if (message.type === "panel" && PANEL_COMMANDS.some((known) => known === message.cmd)) {
       const reply = (fields: Record<string, unknown>): void => {
         void this.panel?.webview.postMessage({ type: "panel-reply", id: message.id, ...fields });
       };
-      this.relay(message.cmd, message.body ?? {}).then(
+      this.relay(message.cmd as PanelCommand, message.body ?? {}).then(
         (state) => reply({ state }),
         (error: Error) => reply({ error: error.message }),
       );

@@ -1,0 +1,62 @@
+import {
+  ArrowDownToDot,
+  ArrowRightToLine,
+  CircleDot,
+  Columns2,
+  Dot,
+  Crosshair,
+  Drill,
+  Grip,
+  FlipHorizontal2,
+  Inbox,
+  LocateFixed,
+  Move3d,
+  MoveRight,
+  MoveUp,
+  Puzzle,
+  RectangleHorizontal,
+  RotateCw,
+  Ruler,
+  Scissors,
+  Slice,
+  SquareDashed,
+  Triangle,
+  TriangleRight,
+} from "lucide-vue-next";
+import type { Component } from "vue";
+
+/** Each kind of step's icon, in the timeline, its + menu and the Step panel. */
+export const STEP_ICONS: Record<string, Component> = {
+  plane: SquareDashed,
+  move: Move3d,
+  rotate: RotateCw,
+  plane_at: LocateFixed,
+  plane_3p: Triangle,
+  halfway: FlipHorizontal2,
+  point: CircleDot,
+  intersection: Crosshair,
+  project: ArrowDownToDot,
+  distance: Ruler,
+  angle: TriangleRight,
+  extend: MoveRight,
+  extend_by: ArrowRightToLine,
+  cut: Scissors,
+  double_cut: Slice,
+  lap: RectangleHorizontal,
+  pocket: Inbox,
+  slot: Columns2,
+  drilling: Drill,
+  tenon: Puzzle,
+  face_anchor: Grip,
+  axis_anchor: MoveUp,
+  point_anchor: Dot,
+};
+
+/** Each category's colour: its steps' icons in the timeline and the + menu. */
+export const CATEGORY_COLORS: Record<string, string> = {
+  geometry: "#2a78d6",
+  measure: "#7e57c2",
+  beams: "#c27c0e",
+  processing: "#d1495b",
+  fasteners: "#0f9d8a",
+};

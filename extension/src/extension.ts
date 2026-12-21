@@ -61,6 +61,13 @@ const CURSOR_DEBOUNCE_MS = 150;
 
 let cursorTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** The lines of the step selected on the timeline. */
+const stepLines = vscode.window.createTextEditorDecorationType({
+  isWholeLine: true,
+  backgroundColor: new vscode.ThemeColor("editor.rangeHighlightBackground"),
+  overviewRulerColor: new vscode.ThemeColor("editorOverviewRuler.rangeHighlightForeground"),
+});
+
 // Edits arriving from a Knob drag, applied strictly in order and counted
 // while in flight. Both matter: each edit's range was computed against the
 // buffer the one before it produced, so applying them out of order writes
@@ -151,6 +158,9 @@ async function startBridge(resource: vscode.Uri): Promise<PythonBridge> {
   log.info(`starting bridge: ${pythonPath} -m joint_editor.server ${args.join(" ")} (cwd ${cwd}, PYTHONPATH ${env.PYTHONPATH ?? ""})`);
   const started = new PythonBridge(pythonPath, args, cwd, log, {
     onEdit: applyBufferEdit,
+    onRewrite: rewriteModule,
+    onHighlight: highlightLines,
+    onTimeline: (state) => viewer.showTimeline(state),
     onDiagnostics: (path, reported) => publishDiagnostics(vscode.Uri.file(path), reported),
     onExit: () => {
       // Only if it is still *the* bridge: a slow death arriving after a
@@ -323,8 +333,60 @@ function restartBridge(): void {
   originStatus.hide();
 }
 
+/** `joint-editor` with these arguments, to its end. */
+function runCli(
+  pythonPath: string,
+  args: string[],
+  cwd: string | undefined,
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  log.info(`${pythonPath} -m joint_editor.cli ${args.join(" ")}`);
+  return new Promise((resolve) => {
+    cp.execFile(pythonPath, ["-m", "joint_editor.cli", ...args], { cwd }, (error, stdout, stderr) => {
+      resolve({ code: error ? (typeof error.code === "number" ? error.code : null) : 0, stdout, stderr });
+    });
+  });
+}
+
+/** Where a new joint goes: beside whatever is open, so a second one lands next to the first, or the workspace root. */
+async function askWhere(title: string): Promise<vscode.Uri | undefined> {
+  const editor = vscode.window.activeTextEditor;
+  const near =
+    editor && editor.document.uri.scheme === "file"
+      ? vscode.Uri.file(path.dirname(editor.document.uri.fsPath))
+      : vscode.workspace.workspaceFolders?.[0]?.uri;
+  return vscode.window.showSaveDialog({
+    title,
+    defaultUri: near ? vscode.Uri.joinPath(near, "my_joint.py") : undefined,
+    filters: { "Joint Module": ["py"] },
+    saveLabel: "Create Joint",
+  });
+}
+
+/** Asks which of the timeline's templates to start from; the list is the Python side's. */
+async function pickTemplate(): Promise<string | undefined> {
+  const resource = vscode.window.activeTextEditor?.document.uri ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+  const items = pythonForRuns(resource ?? extensionUri).then(async ({ pythonPath }) => {
+    const { code, stdout, stderr } = await runCli(pythonPath, ["templates"], undefined);
+    if (code !== 0) {
+      throw new Error(stderr.trim() || `exited with code ${code}`);
+    }
+    return JSON.parse(stdout) as { key: string; label: string; detail: string }[];
+  });
+  try {
+    const picked = await vscode.window.showQuickPick(items, {
+      title: "Joint Editor: New Joint on the Timeline",
+      placeHolder: "What to start from; every step of it can be changed",
+      matchOnDetail: true,
+    });
+    return picked?.key;
+  } catch (error) {
+    log.warn(`no templates: ${(error as Error).message}`);
+    return undefined; // what is wrong with the interpreter has been reported already
+  }
+}
+
 /**
- * Scaffolds the Starter at `target` and opens it - which is all it takes for
+ * Scaffolds the Starter, or one of the timeline's templates, at `target` and opens it - which is all it takes for
  * the first Run, since opening a Joint Module Runs it.
  *
  * Which files, what the class is called and whether it is safe to write are
@@ -333,7 +395,7 @@ function restartBridge(): void {
  * licence to overwrite: the Python side refuses an existing module or
  * Fixture regardless, and that refusal is what reaches the developer.
  */
-async function newJointAt(target: vscode.Uri): Promise<void> {
+async function newJointAt(target: vscode.Uri, template?: string): Promise<void> {
   let pythonPath: string;
   try {
     ({ pythonPath } = await pythonForRuns(target));
@@ -341,13 +403,8 @@ async function newJointAt(target: vscode.Uri): Promise<void> {
     return; // already reported
   }
 
-  const args = ["-m", "joint_editor.cli", "new", target.fsPath, "--fixture-suffix", fixtureSuffix(target)];
-  log.info(`scaffolding a Starter: ${pythonPath} ${args.join(" ")}`);
-  const outcome = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-    cp.execFile(pythonPath, args, { cwd: path.dirname(target.fsPath) }, (error, stdout, stderr) => {
-      resolve({ code: error ? (typeof error.code === "number" ? error.code : null) : 0, stdout, stderr });
-    });
-  });
+  const args = ["new", target.fsPath, "--fixture-suffix", fixtureSuffix(target), ...(template ? ["--timeline", template] : [])];
+  const outcome = await runCli(pythonPath, args, path.dirname(target.fsPath));
 
   if (outcome.code !== 0) {
     const reason = outcome.stderr.trim().replace(/^error: /, "") || `exited with code ${outcome.code}`;
@@ -409,31 +466,115 @@ function publishDiagnostics(uri: vscode.Uri, reported: RunDiagnostic[]): void {
  * and a drag produces one of these every 60 ms.
  */
 function applyBufferEdit(edit: BufferEdit): void {
+  queueEdit(edit.path, async () => {
+    const document = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === edit.path);
+    if (!document || edit.line - 1 >= document.lineCount) {
+      // The module was closed mid-drag, or the buffer has moved on past
+      // what the bridge was editing. Dropping it is safe: the bridge holds
+      // the value, and the next Run is what reconciles the two. Said, though:
+      // a path that never matches looks like a slider that doesn't write.
+      log.warn(`knob edit dropped: no open document at ${edit.path} with line ${edit.line}`);
+      return;
+    }
+    const workspaceEdit = new vscode.WorkspaceEdit();
+    const line = edit.line - 1;
+    workspaceEdit.replace(document.uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
+    if (!(await vscode.workspace.applyEdit(workspaceEdit))) {
+      log.warn(`VS Code refused a knob edit to ${edit.path}`);
+    }
+  });
+}
+
+/** Does `work` on the module at `path` once everything queued before it is done. */
+function queueEdit(path: string, work: () => Promise<void>): void {
   editsInFlight += 1;
   editQueue = editQueue
-    .then(async () => {
-      const document = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === edit.path);
-      if (!document || edit.line - 1 >= document.lineCount) {
-        // The module was closed mid-drag, or the buffer has moved on past
-        // what the bridge was editing. Dropping it is safe: the bridge holds
-        // the value, and the next Run is what reconciles the two. Said, though:
-        // a path that never matches looks like a slider that doesn't write.
-        log.warn(`knob edit dropped: no open document at ${edit.path} with line ${edit.line}`);
-        return;
-      }
-      const workspaceEdit = new vscode.WorkspaceEdit();
-      const line = edit.line - 1;
-      workspaceEdit.replace(document.uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
-      if (!(await vscode.workspace.applyEdit(workspaceEdit))) {
-        log.warn(`VS Code refused a knob edit to ${edit.path}`);
-      }
-    })
+    .then(work)
     .catch((error: Error) => {
-      log.warn(`could not apply a knob edit to ${edit.path}: ${error.message}`);
+      log.warn(`could not apply an edit to ${path}: ${error.message}`);
     })
     .finally(() => {
       editsInFlight -= 1;
     });
+}
+
+/**
+ * Gives a module the text its timeline makes (ADR-0020), as one ordinary edit
+ * of the lines that differ - so it can be undone, and the cursor, the folds
+ * and the scroll stay where they are.
+ *
+ * The bridge sends the whole text rather than a range: the lines are worked
+ * out here, against the buffer as it is now, so an edit that crossed this one
+ * on its way can't put it in the wrong place.
+ *
+ * The code's tab may be closed - the timeline is a way of working without it.
+ * The edit is then saved at once, since there is no tab to leave it unsaved in.
+ */
+function rewriteModule(path: string, source: string): void {
+  queueEdit(path, async () => {
+    const uri = vscode.Uri.file(path);
+    const open = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === path);
+    const document = open ?? (await vscode.workspace.openTextDocument(uri));
+    const before = document.getText().split(/\r?\n/);
+    const after = source.split("\n");
+    let start = 0;
+    while (start < before.length && start < after.length && before[start] === after[start]) {
+      start += 1;
+    }
+    let kept = 0;
+    while (
+      kept < before.length - start &&
+      kept < after.length - start &&
+      before[before.length - 1 - kept] === after[after.length - 1 - kept]
+    ) {
+      kept += 1;
+    }
+    if (start === before.length && start === after.length) {
+      return;
+    }
+    // From the end of the last line kept to the start of the next one, so that whole lines go
+    // and come, the first and the last of the file included.
+    const eol = document.eol === vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+    const lines = after.slice(start, after.length - kept);
+    const gone = before.length - start - kept;
+    const edit = new vscode.WorkspaceEdit();
+    if (kept > 0) {
+      const text = lines.map((line) => line + eol).join("");
+      edit.replace(uri, new vscode.Range(start, 0, start + gone, 0), text);
+    } else {
+      const from = start > 0 ? document.lineAt(start - 1).range.end : new vscode.Position(0, 0);
+      const text = (start > 0 ? lines.map((line) => eol + line) : [lines.join(eol)]).join("");
+      edit.replace(uri, new vscode.Range(from, document.lineAt(document.lineCount - 1).range.end), text);
+    }
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      log.warn(`VS Code refused the timeline's edit to ${path}`);
+    } else if (!isInATab(uri)) {
+      await document.save();
+    }
+  });
+}
+
+function isInATab(uri: vscode.Uri): boolean {
+  return vscode.window.tabGroups.all.some((group) =>
+    group.tabs.some((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath === uri.fsPath),
+  );
+}
+
+/** Marks the selected step's lines wherever the module is on screen, and scrolls to them if they are not in sight. */
+function highlightLines(path: string, lines: [number, number] | null): void {
+  // After the edits before it: the lines are the new text's.
+  queueEdit(path, async () => {
+    for (const editor of vscode.window.visibleTextEditors) {
+      if (editor.document.uri.fsPath !== path) {
+        continue;
+      }
+      const range = lines && new vscode.Range(lines[0] - 1, 0, lines[1] - 1, 0);
+      editor.setDecorations(stepLines, range ? [range] : []);
+      if (range) {
+        editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      }
+    }
+  });
 }
 
 /**
@@ -525,6 +666,12 @@ function scheduleModuleRun(document: vscode.TextDocument): void {
   const debounceMs = config(document.uri).get<number>("debounceMs", 300);
   const timer = setTimeout(() => {
     debounceTimers.delete(key);
+    if (editsInFlight > 0) {
+      // What the viewport just changed is not all in the buffer yet, and the bridge has Run it:
+      // this text would take it back.
+      scheduleModuleRun(document);
+      return;
+    }
     void triggerRun(document.uri, document.getText(), fixturePathForModule(document.uri, suffix));
   }, debounceMs);
   debounceTimers.set(key, timer);
@@ -559,6 +706,13 @@ async function runIfJointModule(document: vscode.TextDocument): Promise<void> {
     return;
   }
   await triggerRun(document.uri, document.getText(), fixturePathForModule(document.uri, suffix));
+  // With only the viewport open, as someone working on the timeline has it, a file opens on top of it.
+  // The file makes way, not the viewport: revealing that elsewhere makes its tab a preview, which
+  // the next file opened would replace.
+  const editor = vscode.window.activeTextEditor;
+  if (editor?.document === document && viewer.coveredIn(editor.viewColumn)) {
+    await vscode.commands.executeCommand("workbench.action.moveEditorToLeftGroup");
+  }
 }
 
 /**
@@ -676,21 +830,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("jointEditor.newJoint", async () => {
-      // Beside whatever is open, so a second joint lands next to the first;
-      // otherwise at the workspace root.
-      const editor = vscode.window.activeTextEditor;
-      const near =
-        editor && editor.document.uri.scheme === "file"
-          ? vscode.Uri.file(path.dirname(editor.document.uri.fsPath))
-          : vscode.workspace.workspaceFolders?.[0]?.uri;
-      const target = await vscode.window.showSaveDialog({
-        title: "Joint Editor: New Joint from Starter",
-        defaultUri: near ? vscode.Uri.joinPath(near, "my_joint.py") : undefined,
-        filters: { "Joint Module": ["py"] },
-        saveLabel: "Create Joint",
-      });
+      const target = await askWhere("Joint Editor: New Joint from Starter");
       if (target) {
         await newJointAt(target);
+      }
+    }),
+    vscode.commands.registerCommand("jointEditor.newTimelineJoint", async () => {
+      const template = await pickTemplate();
+      const target = template && (await askWhere("Joint Editor: New Joint on the Timeline"));
+      if (target) {
+        await newJointAt(target, template);
       }
     }),
   );

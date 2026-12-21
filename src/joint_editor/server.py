@@ -59,8 +59,24 @@ JSON data. Both draw into the agent's own layer, which Runs leave alone and
 `agent_clear` empties. An expression that raises answers `ok: false`, its
 `error` what was raised.
 
-    -> {"id": 8, "cmd": "shutdown"}
-    <- {"id": 8, "ok": true}
+    -> {"id": 8, "cmd": "timeline", "action": str, "data": {...}}
+    <- {"id": 8, "ok": true, "notice": str | null, "pick": {"ref": str | null, "label": str} | null}
+
+`timeline` is the viewport's panels: the Fixtures the joint is tried against
+(ADR-0019), and the timeline of a module that has one (ADR-0020). `notice` is
+why an action could not be done, in words. What it changed comes back as
+events, since the same things change when the file is edited instead:
+
+    <- {"event": "timeline", "state": {...}}
+    <- {"event": "rewrite", "path": str, "source": str}
+    <- {"event": "highlight", "path": str, "lines": [int, int] | null}
+
+`state` is everything the panels show. `rewrite` is the module's whole new
+text; the extension changes only the lines that differ. `highlight` is the
+selected step's lines, 1-based and inclusive.
+
+    -> {"id": 9, "cmd": "shutdown"}
+    <- {"id": 9, "ok": true}
 
 Two messages travel the other way with no request behind them, both from a
 Knob being dragged in the viewport (`joint_editor.knobs`) rather than from
@@ -113,8 +129,12 @@ from typing import Any
 from compas import json_loads
 from compas.colors import Color
 
+from joint_editor import fixture_file
 from joint_editor import logs
 from joint_editor.environment import compas_timber_origin
+from joint_editor.fixture import BeamSpec
+from joint_editor.fixture import Fixture
+from joint_editor.fixture import NamedFixture
 from joint_editor.knobs import find_knob
 from joint_editor.knobs import turn
 from joint_editor.loader import AmbiguousJointClassError
@@ -126,7 +146,16 @@ from joint_editor.loop import diagnostics_from_result
 from joint_editor.probes import find_probe
 from joint_editor.result import DRAWABLE_TYPES
 from joint_editor.result import DebugMark
+from joint_editor.situation import arrange
+from joint_editor.situation import situation
+from joint_editor.stock import FixtureChoice
 from joint_editor.stock import choose_fixture
+from joint_editor.stock import fixtures_for
+from joint_editor.timeline.edits import EditError
+from joint_editor.timeline.session import TimelineSession
+from joint_editor.timeline.session import handles
+from joint_editor.timeline.templates import TEMPLATES
+from joint_editor.ui import REF_SIDES
 from joint_editor.ui import EditorPanel
 from joint_editor.viewport import DEFAULT_HOST
 from joint_editor.viewport import DEFAULT_PORT
@@ -136,10 +165,9 @@ from joint_editor.worker import Worker
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from joint_editor.fixture import Fixture
     from joint_editor.knobs import Knob
     from joint_editor.probes import Probe
-    from joint_editor.stock import FixtureChoice
+    from joint_editor.timeline.view import TimelineView
 
 # Named explicitly rather than from `__name__`: this module is started as
 # `python -m joint_editor.server`, so `__name__` is `"__main__"` here - which
@@ -151,6 +179,30 @@ logger = logging.getLogger("joint_editor.server")
 # is the live-loop leash (v1-scope.md: "2 s wall-clock timeout"), distinct
 # from `Worker.DEFAULT_TIMEOUT`, which is sized for the CLI's one-shot use.
 LIVE_LOOP_TIMEOUT = 2.0
+
+
+def _with_newlines(source: str) -> str:
+    """`source` with the line endings everything here writes, whatever the file's are."""
+    return source.replace("\r\n", "\n")
+
+
+def _drawn_beams(design: dict) -> NamedFixture | None:
+    """The beams a design carries, when they are its own and not just what its template came with.
+
+    Joint Designer files hold the beams they were drawn on, and a joint of
+    three beams or more has no Stock Fixture: this is the only one it has.
+    """
+
+    def beams(of: dict) -> list:
+        return [(beam["start"], beam["end"], beam["width"], beam["height"]) for beam in of["beams"]]
+
+    if any(beams(design) == beams(make()) for _, _, make in TEMPLATES.values()):
+        return None
+    specs = [
+        BeamSpec.from_dict({**beam, "centerline": [beam["start"], beam["end"]], "z_vector": beam.get("normal")})
+        for beam in design["beams"]
+    ]
+    return NamedFixture("As drawn", Fixture(beams=tuple(specs)))
 
 
 def _diagnostic_dict(message: str, severity: str, line: int | None = None) -> dict:
@@ -220,13 +272,18 @@ class KnobRuns:
 
     def __init__(self, run: Any) -> None:
         self._run = run
-        self._pending: str | None = None
+        self._pending: Any = None
         self._changed = threading.Condition()
         self._closed = False
         self._thread = threading.Thread(target=self._loop, name="joint-editor-knob", daemon=True)
         self._thread.start()
 
-    def submit(self, source: str) -> None:
+    @property
+    def superseded(self) -> bool:
+        """Whether something newer is waiting, so that what is running may as well stop."""
+        return self._pending is not None or self._closed
+
+    def submit(self, source: Any) -> None:
         """Queue `source` as the only thing worth running.
 
         Replaces whatever had not started yet.
@@ -341,6 +398,24 @@ class Bridge:
         self._knob: Knob | None = None
         self._probe: Probe | None = None
         self._knob_runs = KnobRuns(self._knob_run)
+        # The open module's timeline, if it has one (ADR-0020), and what it last came to.
+        self._timeline = TimelineSession()
+        self._view: TimelineView | None = None
+        # What each thing drawn for the timeline is called by its steps, by guid.
+        self._refs: dict[str, str] = {}
+        self._hid_ref_sides = False
+        # Every Fixture the open module is tried against, the one each module
+        # is drawn on, and how the joint came out on each (ADR-0019).
+        self._fixtures: tuple[NamedFixture, ...] = ()
+        self._chosen: dict[str, str] = {}
+        self._current: Fixture | None = None
+        self._roles: list[str | None] = []
+        self._outcomes: dict[str, str | None] = {}
+        self._checked: Any = None
+        # In a Worker of its own: one Fixture the joint hangs or crashes on
+        # must not cost the live loop its warm one, at every keystroke.
+        self._checker = Worker(timeout=LIVE_LOOP_TIMEOUT)
+        self._checks = KnobRuns(self._check_all)
         # `Viewport.show()` blocks forever if it spawned the server (it runs
         # the poll loop that keeps the background websocket thread alive);
         # this bridge's own stdio loop is what keeps the process alive
@@ -358,9 +433,7 @@ class Bridge:
 
     def handle_run(self, request: dict) -> dict:
         """Run the buffer in `request` against its Fixture and answer with the outcome."""
-        self._module_path = request["module_path"]
-        self._source = request["module_source"]
-        self._fixture_path = request["fixture_path"]
+        self._look_at(request)
         self._fuse_seconds = float(request.get("fuse_seconds", DEFAULT_FUSE_SECONDS))
         logger.debug("run: %s against %s", self._module_path, self._fixture_path)
         # Before the Run rather than after it: the source just changed, so
@@ -369,8 +442,16 @@ class Bridge:
         # Probe moves with it, and this Run is the one that observes it.
         self._refresh_cursor()
 
+        assert self._source is not None  # noqa: S101 - `_look_at` set it
         pushed, diagnostics = self._run(self._source)
         return {"pushed": pushed, "diagnostics": diagnostics or []}
+
+    def _look_at(self, request: dict) -> None:
+        """Take the module, its text and its Fixture's path from a message that says what the editor is on."""
+        self._module_path = request["module_path"]
+        self._source = _with_newlines(request["module_source"])
+        self._fixture_path = request["fixture_path"]
+        self._timeline.follow(self._module_path, self._source)
 
     def handle_cursor(self, request: dict) -> dict:
         """Note where the cursor is, and offer the Panel a Knob for the variable there.
@@ -388,9 +469,7 @@ class Bridge:
         last drawn.
         """
         switched = request["module_path"] != self._module_path
-        self._module_path = request["module_path"]
-        self._source = request["module_source"]
-        self._fixture_path = request["fixture_path"]
+        self._look_at(request)
         self._cursor_line = request.get("line")
         previous = self._probe
         knob = self._refresh_cursor()
@@ -476,7 +555,9 @@ class Bridge:
         """Shut down the Knob run thread and the Worker."""
         logger.info("bridge closing")
         self._knob_runs.close()
+        self._checks.close()
         self._worker.close()
+        self._checker.close()
 
     # ---- Runs ---------------------------------------------------------------------------------
 
@@ -498,7 +579,9 @@ class Bridge:
             return False, []
         fixture, problems = self._fixture(module_path, source)
         if fixture is None:
+            self._send_timeline()
             return False, problems
+        runs = self._timeline.run_source(source)
 
         with self._run_lock:
             if source != self._source or module_path != self._module_path:
@@ -509,10 +592,12 @@ class Bridge:
                 self._run_module = module_path
                 self._fuse_state = FuseState(failing_since=float("-inf"))
                 self._viewport.forget_beams()
+                self._outcomes = {}
+            self._dress_viewport()
             started = time.monotonic()
             try:
                 probe = self._probe
-                result = self._worker.run(source, fixture, filename=module_path, probe=probe)
+                result = self._worker.run(runs, fixture, filename=module_path, probe=probe)
             except (AmbiguousJointClassError, NoJointClassFoundError) as exc:
                 logger.info("no single Joint class in %s: %s", module_path, exc)
                 return False, [_diagnostic_dict(str(exc), "error")]
@@ -527,7 +612,10 @@ class Bridge:
                 # withheld changed nothing on screen, and a panel announcing
                 # it would be describing geometry nobody is looking at.
                 self._panel.show_run(result)
-                self._panel.show_params(result.params, unsaved=len(self._param_overrides))
+                # A timeline has its own panel for these, which writes them into the joint.
+                params = () if self._timeline.active else result.params
+                self._panel.show_params(params, unsaved=len(self._param_overrides))
+                self._roles = [beam.role for beam in result.beams]
                 # Against the Probe this Run was given, not the one the
                 # cursor is on now: the cursor may have moved on while the
                 # Run was in flight, and that move has a Run of its own
@@ -535,6 +623,10 @@ class Bridge:
                 # would put one variable's value beside another's label.
                 if probe is not None and probe == self._probe:
                     self._panel.show_probe(probe, result.probes)
+            self._current = fixture
+            self._view_timeline()
+        self._send_timeline()
+        self._check_fixtures(runs)
 
         diagnostics = [
             _diagnostic_dict(d.message, d.severity, d.line) for d in diagnostics_from_result(result)
@@ -558,7 +650,7 @@ class Bridge:
         if fixture_path is None:
             return None, [_diagnostic_dict("no Fixture to run against", "error")]
         try:
-            choice = choose_fixture(source, fixture_path, fallback=self._last_choice.get(module_path))
+            choice = self._choose_fixture(module_path, source, fixture_path)
         except Exception as exc:  # noqa: BLE001 - any unreadable Fixture is one diagnostic
             logger.warning("fixture %s did not load: %s", fixture_path, exc)
             return None, [_diagnostic_dict(f"fixture: {exc}", "error")]
@@ -571,9 +663,232 @@ class Bridge:
             self._last_choice[module_path] = choice
         if module_path != self._param_module:
             self._param_module, self._param_overrides = module_path, {}
+        if self._timeline.active:
+            # Its parameters are the timeline's to say, and are in the module already.
+            return replace(fixture, params={}), []
         if self._param_overrides:
             fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
         return fixture, []
+
+    def _choose_fixture(self, module_path: str, source: str, fixture_path: str) -> FixtureChoice:
+        """The Fixture to draw the joint on: the one picked in the viewport, or the first there is (ADR-0019)."""
+        last = self._last_choice.get(module_path)
+        choice = choose_fixture(source, fixture_path, fallback=last)
+        if choice is last:
+            return choice  # mid-keystroke: nothing about it can be read, and nothing has changed
+        offered = fixtures_for(source, fixture_path)
+        design = self._timeline.design
+        drawn = None if design is None else _drawn_beams(design)
+        if drawn is not None:
+            offered = (*offered, drawn)
+        self._fixtures = offered
+        if not offered:
+            return choice
+        named = next((one for one in offered if one.id == self._chosen.get(module_path)), offered[0])
+        self._chosen[module_path] = named.id
+        where = Path(fixture_path).name if named.own else "stock" if drawn is not named else "timeline"
+        unnamed = named.own and named.name == fixture_file.UNNAMED
+        return FixtureChoice(named.fixture, where if unnamed else f"{where} \u00b7 {named.name}")
+
+    # ---- Fixtures, all of them (ADR-0019) -----------------------------------------------------
+
+    def _check_fixtures(self, source: str) -> None:
+        """Try `source` on every Fixture, in the background, unless that is what was last tried."""
+        wanted = (source, self._fixtures, self._param_overrides.copy(), self._module_path)
+        if self._fixtures and wanted != self._checked:
+            self._checked = wanted
+            self._checks.submit(wanted)
+
+    def _check_all(self, wanted: tuple) -> None:
+        source, fixtures, overrides, module_path = wanted
+        outcomes = {}
+        for named in fixtures:
+            fixture = replace(named.fixture, params={**named.fixture.params, **overrides})
+            if self._timeline.active:
+                fixture = replace(fixture, params={})
+            outcomes[named.id] = self._checker.check(source, fixture, filename=module_path)
+            if self._checks.superseded:
+                return
+        self._outcomes = outcomes
+        self._send_timeline()
+
+    def _fixtures_state(self) -> dict:
+        """The Fixtures as the viewport lists them, and the form for the one the joint is drawn on."""
+        chosen = self._chosen.get(self._module_path or "")
+        rows, form = [], None
+        for named in self._fixtures:
+            checked = named.id in self._outcomes
+            problem = self._outcomes.get(named.id)
+            status = "pending" if not checked else "ok" if problem is None else "error"
+            rows.append({"id": named.id, "name": named.name, "own": named.own, "status": status, "message": problem})
+            if named.id == chosen:
+                beams = named.fixture.beams
+                meeting = situation(beams)
+                roles = [*self._roles, *[None] * len(beams)]
+                form = {
+                    "id": named.id,
+                    "name": named.name,
+                    "own": named.own,
+                    "angle": None if meeting is None else meeting.angle,
+                    "slope": None if meeting is None else meeting.slope,
+                    "beams": [
+                        {"role": roles[i] or f"beam {i}", "width": beam.width, "height": beam.height}
+                        for i, beam in enumerate(beams)
+                    ],
+                }
+        return {"list": rows, "chosen": chosen, "form": form}
+
+    def _change_fixture(self, action: str, data: dict) -> None:
+        """One action of the Fixtures' own panel. Only the module's own are ever written to."""
+        module_path, path = self._module_path, self._fixture_path
+        if module_path is None or path is None or self._source is None:
+            return
+        if action == "fixture":
+            self._chosen[module_path] = data["id"]
+        else:
+            named = next((one for one in self._fixtures if one.id == self._chosen.get(module_path)), None)
+            if named is None:
+                return
+            name = named.name
+            if action == "fixture_copy":
+                name = fixture_file.add_fixture(path, f"{named.name} copy", named.fixture.beams)
+            elif not named.own:
+                message = "this Fixture ships with Joint Editor: duplicate it to change it"
+                raise ValueError(message)
+            elif action == "fixture_rename":
+                name = fixture_file.rename_fixture(path, named.name, str(data["name"]))
+            elif action == "fixture_remove":
+                fixture_file.remove_fixture(path, named.name)
+            elif action == "fixture_set":
+                fixture_file.set_beams(path, named.name, _changed_beams(named.fixture.beams, data))
+            self._chosen[module_path] = f"own:{name}"
+        # The choice made for this module is out of date, and so is how it came out.
+        self._last_choice.pop(module_path, None)
+        self._knob_runs.submit(self._source)
+
+    # ---- The timeline (ADR-0020) ----------------------------------------------------------------
+
+    def handle_timeline(self, request: dict) -> dict:
+        """One action in the viewport's panels, on the Fixtures or on the timeline."""
+        action, data = request["action"], request.get("data") or {}
+        try:
+            if action.startswith("fixture"):
+                self._change_fixture(action, data)
+            elif handles(action):
+                self._edit_timeline(action, data)
+            elif action == "select":
+                self._select_step(data.get("id"))
+            elif action in ("hover", "pick_hover", "pick"):
+                return {"notice": None, "pick": self._point_at(action, data)}
+            elif action == "ready":
+                self._send_timeline()
+            else:
+                return {"notice": f"unknown action {action!r}", "pick": None}
+        except (EditError, ValueError, KeyError) as exc:
+            logger.info("timeline %s refused: %s", action, exc)
+            self._send_timeline()  # puts back what the panels show of it
+            return {"notice": str(exc.args[0] if exc.args else exc), "pick": None}
+        return {"notice": None, "pick": None}
+
+    def _edit_timeline(self, action: str, data: dict) -> None:
+        """Change the design, put the module it makes in the editor's buffer, and Run it.
+
+        The same path as a Knob's (ADR-0013): the bridge's own copy of the
+        text first, because the next action cannot wait for the editor to
+        send it back.
+        """
+        if self._source is None or self._module_path is None:
+            return
+        after = self._timeline.edit(action, data)
+        if after is None or after == self._source:
+            self._send_timeline()
+            return
+        self._wire.send({"event": "rewrite", "path": self._module_path, "source": after})
+        self._source = after
+        self._timeline.follow(self._module_path, after)
+        self._highlight_step()
+        self._knob_runs.submit(after)
+
+    def _select_step(self, step_id: str | None) -> None:
+        """Show what a step does. Nothing Runs, so beams moved aside stay where they are."""
+        self._timeline.selected = step_id
+        self._highlight_step()
+        with self._run_lock:
+            self._view_timeline()
+        self._send_timeline()
+
+    def _highlight_step(self) -> None:
+        lines = self._timeline.lines()
+        self._wire.send(
+            {"event": "highlight", "path": self._module_path, "lines": None if lines is None else list(lines)}
+        )
+
+    def _view_timeline(self) -> None:
+        """Work out what the timeline shows on the Fixture last Run, and draw it. Callers hold the run lock."""
+        design, fixture = self._timeline.design, self._current
+        if not self._timeline.active or design is None or fixture is None:
+            if self._view is not None:
+                self._view, self._refs = None, {}
+                self._viewport.show_timeline(())
+            return
+        view = self._worker.timeline_view(design, fixture, self._timeline.selected)
+        if view is None:
+            return  # the Worker died on it; the Run before has said so
+        self._view = view
+        self._refs = {str(mark.geometry.guid): mark.ref for mark in view.marks if mark.ref}
+        self._viewport.show_timeline(view.marks)
+
+    def _point_at(self, action: str, data: dict) -> dict | None:
+        """Highlight what the pointer is on, in the panels or in the view; a `pick` also sets the field to it."""
+        design, fixture = self._timeline.design, self._current
+        if not self._timeline.active or design is None or fixture is None:
+            return None
+        if action == "hover":
+            ref = data.get("ref")
+            with self._run_lock:
+                geometry = self._worker.timeline_point_at(design, fixture, ref) if ref else None
+            self._viewport.point_at(geometry)
+            return None
+        # A hit is a guid and a point; what the guid is, only this side knows.
+        hits = [
+            {"beam": self._viewport.beam_index(hit["guid"]), "ref": self._refs.get(hit["guid"]), "point": hit["point"]}
+            for hit in data.get("hits") or ()
+        ]
+        with self._run_lock:
+            found = self._worker.timeline_pick(design, fixture, {**data, "hits": hits})
+        self._viewport.point_at(None if found is None or action == "pick" else found.geometry)
+        if action == "pick":
+            if found is None or found.ref is None:
+                message = "nothing there can go in that field"
+                raise ValueError(message)
+            self._edit_timeline("set_step", {"id": data["stepId"], "field": data["field"], "value": found.ref})
+        return None if found is None else {"ref": found.ref, "label": found.label}
+
+    def _dress_viewport(self) -> None:
+        """Draw beams the way a timeline's panels speak of them, for as long as the module is one.
+
+        Coloured by role, and without the indexed ref sides: a step names a
+        side by what it faces, never by its number. The toggle still brings
+        them back, and leaving the timeline puts it as it was.
+        """
+        active = self._timeline.active
+        self._viewport.color_by_role(active)
+        if active and not self._hid_ref_sides and getattr(self._panel[REF_SIDES], "value", False):
+            self._panel.handle(REF_SIDES, value=False)
+            self._hid_ref_sides = True
+        elif not active and self._hid_ref_sides:
+            self._panel.handle(REF_SIDES, value=True)
+            self._hid_ref_sides = False
+
+    def _send_timeline(self) -> None:
+        """Tell the viewport's panels everything they show."""
+        state = {
+            **self._timeline.state(),
+            "module": Path(self._module_path).name if self._module_path else None,
+            "view": self._view.state if self._view is not None and self._timeline.active else None,
+            "fixtures": self._fixtures_state(),
+        }
+        self._wire.send({"event": "timeline", "state": state})
 
     # ---- Knobs and Probes ---------------------------------------------------------------------
 
@@ -588,7 +903,9 @@ class Bridge:
         knob = None
         probe = None
         if self._source is not None and self._cursor_line is not None:
-            knob = find_knob(self._source, self._cursor_line, previous=self._knob)
+            # A number in a timeline's code is the timeline's: dragging it here would lock it (ADR-0020).
+            if not self._timeline.active:
+                knob = find_knob(self._source, self._cursor_line, previous=self._knob)
             # Only where there is no Knob: the two are the outcomes of one
             # question (ADR-0014), and a variable whose value the source
             # already states does not need a Run to say what it holds.
@@ -637,8 +954,11 @@ class Bridge:
         if fixture is None:
             logger.warning("no fixture to save parameters into for %s", module_path)
             return
-        fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
-        fixture.to_json(fixture_path)
+        if Path(fixture_path).is_file():
+            fixture_file.set_params(fixture_path, self._param_overrides)
+        else:
+            fixture = replace(fixture, params={**fixture.params, **self._param_overrides})
+            fixture.to_json(fixture_path)
         logger.info("saved %s to %s", ", ".join(sorted(self._param_overrides)), fixture_path)
         self._param_overrides = {}
         self._knob_runs.submit(source)
@@ -693,7 +1013,27 @@ HANDLERS = {
     "agent_evaluate": Bridge.handle_agent_evaluate,
     "agent_show": Bridge.handle_agent_show,
     "agent_clear": Bridge.handle_agent_clear,
+    "timeline": Bridge.handle_timeline,
 }
+
+
+def _changed_beams(beams: tuple[BeamSpec, ...], data: dict) -> tuple[BeamSpec, ...]:
+    """`beams` after one field of the Fixture form: the angle, the slope, or one beam's width or height."""
+    field, value = data["field"], float(data["value"])
+    if field in ("angle", "slope"):
+        meeting = situation(beams)
+        if meeting is None:
+            message = "these beams do not meet at an angle"
+            raise ValueError(message)
+        return arrange(beams, **{"angle": meeting.angle, "slope": meeting.slope, field: value})
+    if field not in ("width", "height"):
+        message = f"unknown field {field!r}"
+        raise ValueError(message)
+    if value <= 0:
+        message = f"a beam's {field} has to be more than 0"
+        raise ValueError(message)
+    index = int(data["index"])
+    return tuple(replace(beam, **{field: value}) if i == index else beam for i, beam in enumerate(beams))
 
 
 def _serve(bridge: Bridge, stdin: Any, wire: Wire) -> None:

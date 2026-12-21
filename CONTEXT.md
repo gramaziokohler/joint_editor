@@ -9,11 +9,11 @@ A complete, self-contained Python module defining one `Joint` subclass and any h
 _Avoid_: script, snippet, joint definition, joint file
 
 **Fixture**:
-The complete non-code input to a Run: the beams and their cross-sections, the Role Bindings, and the values of the joint's remaining parameters. Declarative and serializable — never Python. Bound to one class rather than to a module, since a Joint Module may define several. Saved alongside its Joint Module as that module's test fixture when the situation is the developer's own; otherwise a **Stock Fixture** stands in (ADR-0015).
+The complete non-code input to a Run: the beams and their cross-sections, the Role Bindings, and the values of the joint's remaining parameters. Declarative and serializable — never Python. Bound to one class rather than to a module, since a Joint Module may define several. Saved alongside its Joint Module as that module's test fixture when the situation is the developer's own; otherwise a **Stock Fixture** stands in (ADR-0015). One file can hold several, named, which differ only in their beams; the joint is tried on all of them and drawn on one (ADR-0019).
 _Avoid_: scene, setup, test case, model, assembly, parameter set
 
 **Stock Fixture**:
-A Fixture shipped with the tool, one per topology (L, T, X), used for any Joint Module with no Fixture of its own - chosen by the class's `SUPPORTED_TOPOLOGY`, with its Role Bindings always guessed. What lets opening a module be the whole setup.
+A Fixture shipped with the tool, several per topology (L, T, X), which any Joint Module of that topology is tried on; the first is the one a module with no Fixture of its own opens on. Read-only: duplicating one makes it the module's own. They are chosen by the class's `SUPPORTED_TOPOLOGY`, with its Role Bindings always guessed. What lets opening a module be the whole setup.
 _Avoid_: default scenario, default fixture, sample
 
 **Starter**:
@@ -23,6 +23,14 @@ _Avoid_: template, boilerplate, scaffold, example
 **Role Binding**:
 The mapping from a Fixture's beams to the named element parameters of the class under edit (`main_beam`, `cross_beam`, `beam_a`…). Guessed by introspecting `__init__`, and freely overridable, because most joints carry no type information to guess from. Swapping a Role Binding is a first-class edit, not a change to any beam's geometry.
 _Avoid_: beam order, assignment, argument mapping
+
+**Timeline**:
+The steps a Joint Module was generated from, kept in the module itself as `JOINT_DESIGN` and edited in the viewport instead of in the code. Open only while the code is still what those steps generate; **locked** once somebody has written in it, until they choose to go back and lose what they wrote (ADR-0020).
+_Avoid_: history, recipe, graph, wizard, no-code mode
+
+**Step**:
+One entry of a Timeline: a plane, a measurement, a cut, a lap. Runs in order, may name what earlier ones made, and becomes a few lines of the module.
+_Avoid_: feature, operation, node, command
 
 ## Running
 
