@@ -130,6 +130,11 @@ in progress may stop, but the results left on screen look current.
 
 ### 7. Turning on `expertMode` shows no switch until something else happens
 
+- [x] **Fixed** (needs a check in the real app). `rerunActive()` falls back
+  to the Joint Module the last Run was of when the active editor is not one:
+  the viewport focused, or `settings.json` open to change the setting. The
+  other callers (environment settings, Rebuild, Retry) gain it too.
+
 With the viewport focused, set `jointEditor.expertMode` to `true`. No
 No-code / Expert switch appears, and the log shows no Run. It appears at the
 next timeline update (e.g. picking another Fixture). The setting handler calls

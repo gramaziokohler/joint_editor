@@ -27,6 +27,8 @@ let diagnostics: vscode.DiagnosticCollection;
 let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
+/** The Joint Module the last Run was of: what the viewport shows, focused or not. */
+let lastRunUri: vscode.Uri | undefined;
 let viewerServer: ViewerServer;
 let viewer: ViewerPanel;
 let mcp: McpServer;
@@ -225,10 +227,13 @@ function showOrigin(origin: CompasTimberOrigin | undefined, customPython: string
   originStatus.show();
 }
 
+/** Runs the Joint Module in the active editor; or, with the viewport or a settings file in front, the one it shows. */
 function rerunActive(): void {
-  const active = vscode.window.activeTextEditor;
-  if (active) {
-    scheduleModuleRun(active.document);
+  const active = vscode.window.activeTextEditor?.document;
+  const shown = lastRunUri && vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === lastRunUri?.toString());
+  const document = active && jointModules.known(active) ? active : shown;
+  if (document) {
+    scheduleModuleRun(document);
   }
 }
 
@@ -796,6 +801,7 @@ function reportCursor(editor: vscode.TextEditor | undefined): void {
 
 async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePath: string): Promise<void> {
   try {
+    lastRunUri = moduleUri;
     const activeBridge = await ensureBridge(moduleUri);
     const fuseSeconds = config(moduleUri).get<number>("ghostFuseSeconds", 1);
     const response = await activeBridge.run({
