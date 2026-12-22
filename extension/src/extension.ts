@@ -272,7 +272,7 @@ async function installEnvironment(): Promise<void> {
   const isCustom = vscode.workspace.getConfiguration("jointEditor", resource).get<string>("environment") === "custom";
   void vscode.window.showInformationMessage(
     (already
-      ? 'Joint Editor\'s Python environment is already installed. "Rebuild Its Python Environment" starts it over.'
+      ? 'Joint Editor\'s Python environment is already installed. "Rebuild Python Environment" starts it over.'
       : "Joint Editor's Python environment is installed.") +
       (isCustom ? ' Joint Modules here do not use it: jointEditor.environment is set to "custom".' : ""),
   );

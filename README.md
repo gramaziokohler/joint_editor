@@ -257,9 +257,9 @@ processings, say) needs it on the path in either environment:
 "jointEditor.extraPaths": ["${workspaceFolder}/my_lib/src"]
 ```
 
-**Joint Editor: Install Its Python Environment** builds the managed one ahead of
+**Joint Editor: Install Python Environment** builds the managed one ahead of
 time, so the first Joint Module you open doesn't wait for it.
-**Joint Editor: Rebuild Its Python Environment** starts the managed one over,
+**Joint Editor: Rebuild Python Environment** starts the managed one over,
 if it ever gets into a state you don't trust. The F5 setup below uses a Custom
 Environment, so that what runs is this repo's editable `joint_editor` rather
 than the wheels it last packaged.
@@ -385,7 +385,7 @@ The Python half travels too. The first time you open a Joint Module, the
 extension builds its own Python environment with [uv](https://docs.astral.sh/uv/)
 — fetching uv itself, and Python if it has to — from the wheels and the pinned
 requirements inside the archive. That takes the network and a few minutes
-once — run **Joint Editor: Install Its Python Environment** to get it over with
+once — run **Joint Editor: Install Python Environment** to get it over with
 right after installing; after that it is reused, and only rebuilt when an update changes what is
 pinned. `compas_timber` in it is the commit this repo's `uv.lock` holds, and
 the status bar says so. See [Which interpreter](#which-interpreter) for running

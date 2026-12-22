@@ -43,12 +43,12 @@
       },
       {
         "command": "jointEditor.installEnvironment",
-        "title": "Install Its Python Environment",
+        "title": "Install Python Environment",
         "category": "Joint Editor"
       },
       {
         "command": "jointEditor.rebuildEnvironment",
-        "title": "Rebuild Its Python Environment",
+        "title": "Rebuild Python Environment",
         "category": "Joint Editor"
       },
       {
@@ -106,7 +106,7 @@
           ],
           "default": "managed",
           "enumDescriptions": [
-            "Joint Editor's own environment, with a pinned compas_timber. Built on first use, or ahead of it with 'Joint Editor: Install Its Python Environment'.",
+            "Joint Editor's own environment, with a pinned compas_timber. Built on first use, or ahead of it with 'Joint Editor: Install Python Environment'.",
             "An interpreter of yours - `jointEditor.pythonPath`, or the one selected in VS Code - typically with an editable compas_timber. It must have joint_editor installed; Joint Editor never installs into it."
           ],
           "markdownDescription": "Which Python environment Joint Modules run in, and so which `compas_timber` they run against. The status bar always shows which one that is.",
