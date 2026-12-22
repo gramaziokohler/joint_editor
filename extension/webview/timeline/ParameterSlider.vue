@@ -53,14 +53,29 @@ const isNumber = computed(() => props.parameter.expression.trim() !== "" && Numb
 const shown = computed(() => dragging.value ?? (isNumber.value ? value.value : range.value.low));
 const step = computed(() => (props.parameter.kind === "number" ? 0.1 : props.parameter.kind === "angle" ? 1 : 0.5));
 
-/** The slider's ends: the parameter's minimum and maximum, or around its value. */
+/** A range around `current`, for a parameter without a minimum or maximum. */
+function around(current: number) {
+  const angle = props.parameter.kind === "angle";
+  const low = angle ? Math.min(-90, current) : Math.min(0, current);
+  return { low, high: angle ? Math.max(90, current) : Math.max(current * 2, current + 10, low + 10) };
+}
+
+// Held still, not worked out from each value: a range that followed the value would grow under
+// the pointer as a drag's values come back. It grows when the value leaves it, or is released at
+// its top end, a release at a time, as the Panel's sliders do.
+const kept = ref(around(isNumber.value ? value.value : 0));
+watch([value, dragging], () => {
+  if (dragging.value !== null || !isNumber.value) return;
+  const { low, high } = kept.value;
+  if (value.value < low || value.value >= high) kept.value = around(value.value);
+});
+
+/** The slider's ends: the parameter's minimum and maximum, or the range kept around its value. */
 const range = computed(() => {
   const min = props.parameter.min.trim() === "" ? NaN : Number(props.parameter.min);
   const max = props.parameter.max.trim() === "" ? NaN : Number(props.parameter.max);
-  const current = isNumber.value ? value.value : 0;
-  const angle = props.parameter.kind === "angle";
-  let low = Number.isFinite(min) ? min : angle ? Math.min(-90, current) : Math.min(0, current);
-  let high = Number.isFinite(max) ? max : angle ? Math.max(90, current) : Math.max(current * 2, current + 10, low + 10);
+  const low = Number.isFinite(min) ? min : kept.value.low;
+  let high = Number.isFinite(max) ? max : kept.value.high;
   if (high <= low) high = low + 1;
   return { low, high };
 });

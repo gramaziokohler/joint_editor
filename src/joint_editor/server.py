@@ -200,6 +200,11 @@ TRIALS_SEND_SECONDS = 0.3
 TRIALS_STOP = "stop"
 
 
+def _section(fixture: Fixture | None) -> float | None:
+    """The largest beam section in `fixture`, mm: the scale a parameter at zero is moved on."""
+    return max((max(beam.width, beam.height) for beam in fixture.beams), default=None) if fixture else None
+
+
 def _no_trials() -> dict:
     """The trials state before any have run."""
     return {"status": "idle", "done": 0, "total": 0, "rows": [], "columns": [], "cells": {}}
@@ -680,7 +685,7 @@ class Bridge:
                 self._panel.show_run(result)
                 # A timeline has its own panel for these, which writes them into the joint.
                 params = () if self._timeline.active else result.params
-                self._panel.show_params(params, unsaved=len(self._param_overrides))
+                self._panel.show_params(params, unsaved=len(self._param_overrides), zero_reach=_section(fixture))
                 self._roles = [beam.role for beam in result.beams]
                 self._run_params = result.params
                 # Against the Probe this Run was given, not the one the
@@ -946,7 +951,7 @@ class Bridge:
             message = "there are no Fixtures to try this joint on"
             raise ValueError(message)
         params = self._trial_params()
-        columns = trials.columns(params)
+        columns = trials.columns(params, zero_reach=_section(self._current))
         self._trial_fixtures, self._trial_columns, self._trial_source = rows, columns, source
         self._trials = {
             "status": "running",

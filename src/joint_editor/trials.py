@@ -50,18 +50,19 @@ def _number(value: float, like: float) -> float:
     return round(value) if isinstance(like, int) else round(value, 3)
 
 
-def values(param: TrialParam) -> tuple[Any, ...]:
+def values(param: TrialParam, zero_reach: float | None = None) -> tuple[Any, ...]:
     """The values trials try `param` at, other than the one it has.
 
     A yes/no parameter is tried the other way. A number goes to its range's
     ends, or without one to half and one and a half times its value; a zero
-    without a range gives nothing to scale, so it is left where it is.
+    without a range gives nothing to scale, so it goes to `zero_reach`, the
+    joint's scale, or is left where it is without one.
     """
     if isinstance(param.value, bool):
         return (not param.value,)
     value = param.value
     low = param.low if param.low is not None else value * (1 - SPREAD) if value else None
-    high = param.high if param.high is not None else value * (1 + SPREAD) if value else None
+    high = param.high if param.high is not None else value * (1 + SPREAD) if value else zero_reach
     found = []
     for end in (low, high):
         if end is None:
@@ -78,13 +79,13 @@ def _shown(value: Any) -> str:
     return f"{value:g}"
 
 
-def columns(params: tuple[TrialParam, ...]) -> tuple[Column, ...]:
+def columns(params: tuple[TrialParam, ...], zero_reach: float | None = None) -> tuple[Column, ...]:
     """The columns of trials: the joint as it is, then each parameter at each of its `values`."""
     found = [Column(AS_IS, AS_IS, {})]
     found.extend(
         Column(f"{param.name}={_shown(value)}", f"{param.name} {_shown(value)}", {param.name: value})
         for param in params
-        for value in values(param)
+        for value in values(param, zero_reach)
     )
     return tuple(found)
 

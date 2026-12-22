@@ -143,6 +143,15 @@ next timeline update (e.g. picking another Fixture). The setting handler calls
 
 ### 8. A parameter slider is useless for a default of zero
 
+- [x] **Fixed: the No-code rescale.** The slider's range was worked out from
+  each value, so it grew under the pointer as a drag's values came back. It
+  is now held still, and grows only when the value leaves it or is released
+  at its top end (`ParameterSlider.vue`).
+- [x] **Fixed: a zero default.** A joint parameter at zero, in the Panel and
+  in Trials, is moved on the Fixture's largest beam section: the Starter's
+  `setback` on 60 × 120 beams gets −120..120, and Trials try it at 120. Knobs
+  on code literals keep ±1.
+
 The Starter's `setback` (a length in mm, default 0) gets a slider of about
 0–1 mm, and Trials test it at 0.45 and 1.35. Half and one and a half times
 zero gives nothing useful. A Length parameter added in No-code also rescales
