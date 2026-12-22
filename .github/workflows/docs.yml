@@ -1,40 +1,42 @@
-# The website/ Zensical site, built and deployed to GitHub Pages on every
-# merge to main that changes it. Pages' source must be set to "GitHub Actions".
+# The website/ Zensical site, deployed once a new version is released: after
+# publish.yml succeeds for a tag vX.Y.Z. mike (Zensical's fork) keeps one copy
+# of the site per X.Y on the gh-pages branch, with `latest` the newest and the
+# default; a patch release replaces its X.Y. GitHub Pages serves gh-pages.
 name: docs
 
 on:
-  push:
-    branches: [main]
-    paths: ["website/**", ".github/workflows/docs.yml"]
-  workflow_dispatch:
+  workflow_run:
+    workflows: [publish]
+    types: [completed]
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write  # mike pushes to gh-pages
 
-# One deploy at a time; a newer push replaces a queued one.
 concurrency:
-  group: pages
+  group: docs
   cancel-in-progress: false
 
 jobs:
   deploy:
+    if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Build the site
+      - name: Deploy this version
         working-directory: website
-        run: uvx zensical@0.1.7 build --strict  # pinned while Zensical is in beta, as website/README.md says
-
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: website/site
-      - id: deploy
-        uses: actions/deploy-pages@v5
+        env:
+          TAG: ${{ github.event.workflow_run.head_branch }}  # the tag publish.yml ran for
+        run: |
+          # Both pinned while Zensical is in beta; the fork is mike for Zensical until it versions natively.
+          mike() { uvx --from "git+https://github.com/squidfunk/mike.git@2.2.0+zensical-0.1.2" --with zensical==0.1.7 mike "$@"; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth=1 origin gh-pages:refs/remotes/origin/gh-pages || true  # absent before the first deploy
+          version=${TAG#v}
+          version=${version%.*}  # v0.2.1 -> 0.2
+          mike deploy --push --update-aliases "$version" latest
+          mike set-default --push latest

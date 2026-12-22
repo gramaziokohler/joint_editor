@@ -47,7 +47,11 @@ code,pre,kbd,output{font-family:var(--font-mono);font-variation-settings:"MONO" 
 
 /* Header, status bar */
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-5);padding:10px var(--space-5);background:var(--lavender);border-bottom:1px solid var(--line);font-size:15px}
-.top .name{margin-right:auto;font-weight:750;font-size:17px;color:var(--plum-deep);text-decoration:none}
+.top .name{font-weight:750;font-size:17px;color:var(--plum-deep);text-decoration:none}
+/* The version selector: the theme places its topic slot absolutely, for its own header */
+.top .md-header__topic{position:static;height:auto;margin-right:auto;opacity:1;transform:none;transition:none}
+.top .md-version{height:auto}
+.top .md-version__current{margin-left:0;top:0;font-size:15px;color:var(--text-muted)}
 .top .md-search{display:block;padding:0}
 .top nav:not(.modes){display:flex;gap:var(--space-5)}
 .top nav:not(.modes) a{color:var(--ink);text-decoration:none}
@@ -134,7 +138,7 @@ code,pre,kbd,output{font-family:var(--font-mono);font-variation-settings:"MONO" 
   .lesson .dock{margin:0;border-radius:0}
   .peek{padding-left:var(--space-4)}
   .top,.status{padding-inline:var(--space-4)}
-  .top .name{order:-2}
+  .top .name,.top .md-header__topic{order:-2}
   .top .md-search{order:-1}
   .top .md-search__button{width:44px;height:44px;padding:0;font-size:0}
   .top .md-search__button::before{inset:0;margin:auto}

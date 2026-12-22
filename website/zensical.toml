@@ -20,6 +20,10 @@ font = false  # overrides/main.html loads Recursive with its MONO axis, which th
 [project.theme.palette]
 scheme = "default"
 
+# The version selector, from the versions.json mike writes next to each version (.github/workflows/docs.yml)
+[project.extra.version]
+provider = "mike"
+
 # The No-code walkthrough's Timeline. A lesson gets a `page` once it is written.
 [[project.extra.lessons]]
 title = "Butt plane"
