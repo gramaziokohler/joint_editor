@@ -27,6 +27,8 @@ let diagnostics: vscode.DiagnosticCollection;
 let bridge: PythonBridge | undefined;
 let bridgeStarting: Promise<PythonBridge> | undefined;
 let viewportOpened = false;
+/** The Joint Module the last Run was of: what the viewport shows, focused or not. */
+let lastRunUri: vscode.Uri | undefined;
 let viewerServer: ViewerServer;
 let viewer: ViewerPanel;
 let mcp: McpServer;
@@ -225,10 +227,13 @@ function showOrigin(origin: CompasTimberOrigin | undefined, customPython: string
   originStatus.show();
 }
 
+/** Runs the Joint Module in the active editor; or, with the viewport or a settings file in front, the one it shows. */
 function rerunActive(): void {
-  const active = vscode.window.activeTextEditor;
-  if (active) {
-    scheduleModuleRun(active.document);
+  const active = vscode.window.activeTextEditor?.document;
+  const shown = lastRunUri && vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === lastRunUri?.toString());
+  const document = active && jointModules.known(active) ? active : shown;
+  if (document) {
+    scheduleModuleRun(document);
   }
 }
 
@@ -526,7 +531,11 @@ async function newJointAt(target: vscode.Uri, template?: string): Promise<void> 
 
   const [modulePath] = outcome.stdout.trim().split(/\r?\n/);
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(modulePath));
-  await vscode.window.showTextDocument(document);
+  const editor = await vscode.window.showTextDocument(document);
+  // Opened over the viewport, it makes way now, not once its first Run is back (`runIfJointModule`).
+  if (viewer.coveredIn(editor.viewColumn)) {
+    await vscode.commands.executeCommand("workbench.action.moveEditorToLeftGroup");
+  }
 }
 
 /**
@@ -796,6 +805,7 @@ function reportCursor(editor: vscode.TextEditor | undefined): void {
 
 async function triggerRun(moduleUri: vscode.Uri, moduleSource: string, fixturePath: string): Promise<void> {
   try {
+    lastRunUri = moduleUri;
     const activeBridge = await ensureBridge(moduleUri);
     const fuseSeconds = config(moduleUri).get<number>("ghostFuseSeconds", 1);
     const response = await activeBridge.run({
@@ -854,18 +864,18 @@ function scheduleModuleRun(document: vscode.TextDocument): void {
   debounceTimers.set(key, timer);
 }
 
-async function runForFixtureSave(fixtureDocument: vscode.TextDocument): Promise<void> {
-  const suffix = fixtureSuffix(fixtureDocument.uri);
-  const moduleUri = moduleUriForFixture(fixtureDocument.uri, suffix);
-  if (!moduleUri) {
-    return;
+/**
+ * A Fixture written to disk - saved here, or exported by Grasshopper - Runs its joint again, if
+ * the joint is open: one that is not would take the viewport over from the one being worked on.
+ * Debounced like a keystroke, since the bridge writes this file itself while the editor may
+ * still be taking an edit it made.
+ */
+function runForFixtureChange(fixtureUri: vscode.Uri): void {
+  const moduleUri = moduleUriForFixture(fixtureUri, fixtureSuffix(fixtureUri));
+  const document = moduleUri && vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === moduleUri.toString());
+  if (document) {
+    scheduleModuleRun(document);
   }
-
-  const openModuleDocument = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === moduleUri.toString());
-  const moduleSource = openModuleDocument
-    ? openModuleDocument.getText()
-    : await fs.promises.readFile(moduleUri.fsPath, "utf8");
-  await triggerRun(moduleUri, moduleSource, fixtureDocument.uri.fsPath);
 }
 
 /**
@@ -1056,13 +1066,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.onDidChangeActiveTextEditor((editor) => reportCursor(editor)),
   );
 
+  const fixtureWatcher = vscode.workspace.createFileSystemWatcher("**/*.json");
   context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument((document) => {
-      if (document.fileName.endsWith(".json")) {
-        void runForFixtureSave(document);
-      }
-      checkOnSave(document);
-    }),
+    fixtureWatcher,
+    fixtureWatcher.onDidCreate(runForFixtureChange),
+    fixtureWatcher.onDidChange(runForFixtureChange),
+    vscode.workspace.onDidSaveTextDocument(checkOnSave),
   );
 }
 

@@ -165,8 +165,13 @@ class NumberControl(Control):
         return self.decimals == 0
 
     @classmethod
-    def claim(cls, value: Any, comment: str | None, written: str | None = None) -> NumberControl | None:
-        """Build a slider's range for `value`, or None if it is not a number."""
+    def claim(
+        cls, value: Any, comment: str | None, written: str | None = None, *, zero_reach: float | None = None
+    ) -> NumberControl | None:
+        """Build a slider's range for `value`, or None if it is not a number.
+
+        `zero_reach` is the room a zero gets either side, where something knows its scale.
+        """
         # `bool` is an `int` in Python and is emphatically not a number to
         # drag; it wants a `Toggle`, which is a kind this registry doesn't
         # have yet. Claiming it here would give it a slider from 0 to 2.
@@ -176,7 +181,7 @@ class NumberControl(Control):
         integral = isinstance(value, int)
         stated = _declared_range(comment)
         if stated is None:
-            low, high = _derived_range(float(value))
+            low, high = _derived_range(float(value), zero_reach)
             step = _step_for(high - low, integral=integral)
             # As many decimals as the step can distinguish, and never zero of
             # them: `angle = 35.0` written back as `35` would silently change
@@ -503,9 +508,9 @@ def _hold(knob: Knob, previous: Knob | None) -> Knob:
 # ---- ranges ---------------------------------------------------------------------------------------
 
 
-def _derived_range(value: float) -> tuple[float, float]:
+def _derived_range(value: float, zero_reach: float | None = None) -> tuple[float, float]:
     """A range reaching `DERIVED_REACH` either side of `value`, for an undeclared number."""
-    reach = abs(value) * DERIVED_REACH if value else ZERO_REACH
+    reach = abs(value) * DERIVED_REACH if value else zero_reach or ZERO_REACH
     return value - reach, value + reach
 
 

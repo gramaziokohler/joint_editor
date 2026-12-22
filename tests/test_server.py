@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -239,6 +240,60 @@ def test_the_fuse_still_holds_back_a_module_that_breaks_while_being_typed(editor
 
     assert editor.run("a")["pushed"] is False
     assert editor.bridge._viewport.forgotten == forgotten
+
+
+def test_a_module_left_broken_ghosts_once_the_fuse_is_out_without_another_run(editor):
+    editor.run("a")
+    pushes = len(editor.bridge._viewport.pushed)
+    editor.sources["a"] = "broken"
+
+    assert editor.bridge.handle_run(editor._request("a", fuse_seconds=0.05))["pushed"] is False
+    editor.bridge._wire.wait()  # the fuse's own Run reports its diagnostics as an event
+
+    assert len(editor.bridge._viewport.pushed) == pushes + 1
+    assert editor.bridge._viewport.pushed[-1].load_failure is not None
+
+
+def test_an_own_fixture_written_from_outside_is_the_one_drawn_on(editor):
+    # Grasshopper's export: the joint is on a Fixture already, and the file gains another.
+    editor.run("a")
+    path = editor.folder / "a.fixture.json"
+    data = json.loads(path.read_text())
+    beam = {"centerline": [[0, 0, 0], [100, 0, 0]], "width": 30.0, "height": 5}
+    path.write_text(json.dumps({**data, "fixtures": [{"name": "from grasshopper", "beams": [beam]}]}))
+
+    editor.run("a")
+    editor.run("a")  # and it stays chosen
+
+    assert editor.ran()[-2:] == [("a.py", 30.0), ("a.py", 30.0)]
+
+
+def test_fixture_fields_committed_before_a_run_rereads_the_file_all_stay(editor):
+    # Tab, Tab, Tab through the form: each commit comes before the Run that the last one caused.
+    editor.run("a")
+    editor.bridge._knob_runs.close()
+    editor.bridge._change_fixture("fixture_set", {"field": "width", "value": 30, "index": 0})
+    editor.bridge._change_fixture("fixture_set", {"field": "height", "value": 7, "index": 0})
+
+    (beam,) = json.loads((editor.folder / "a.fixture.json").read_text())["beams"]
+    assert (beam["width"], beam["height"]) == (30, 7)
+
+
+def test_trials_that_finished_go_stale_when_the_code_changes(editor):
+    editor.run("a")
+    editor.bridge._trial_action("trials_run", {})
+    for _ in range(500):
+        if editor.bridge._trials["status"] == "done":
+            break
+        time.sleep(0.01)
+    assert editor.bridge._trials["status"] == "done"
+
+    editor.run("a")  # the same code: still current
+    assert editor.bridge._trials["status"] == "done"
+
+    editor.sources["a"] = "x = object()  # changed\n"
+    editor.run("a")
+    assert editor.bridge._trials["status"] == "stale"
 
 
 def test_a_run_the_editor_moved_on_from_does_not_happen(editor):

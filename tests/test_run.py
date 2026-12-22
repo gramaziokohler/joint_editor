@@ -19,8 +19,10 @@ from joint_editor.result import FeatureFailure
 from joint_editor.result import GeometryFailure
 from joint_editor.result import LoadFailure
 from joint_editor.result import SyntaxFailure
+from joint_editor.run import check
 from joint_editor.run import evaluate
 from joint_editor.run import run
+from joint_editor.stock import stock_fixtures
 from tests.conftest import AMBIGUOUS_BUTT_JOINT_SOURCE
 from tests.conftest import CRASHING_FEATURE_SOURCE
 from tests.conftest import DEBUG_MARK_SOURCE
@@ -665,3 +667,12 @@ def test_what_evaluate_does_to_its_joint_reaches_no_later_run():
     evaluate(source, t_fixture(), "globals().update(LEFT_ALONE=2)")
 
     assert evaluate(source, t_fixture(), "LEFT_ALONE").text == "1"
+
+
+def test_a_check_refuses_a_fixture_whose_beams_meet_other_than_the_joint_supports():
+    # The joint runs on the L, but Grasshopper's Model refuses a T joint there, so the strip must not say it works.
+    on_l = stock_fixtures("TOPO_L")[0].fixture
+    on_t = stock_fixtures("TOPO_T")[0].fixture
+
+    assert check(T_BUTT_JOINT_SOURCE, on_l) == "The beams meet in L, not T: a Model refuses this joint here"
+    assert check(T_BUTT_JOINT_SOURCE, on_t) is None

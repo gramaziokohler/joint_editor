@@ -213,3 +213,9 @@ def test_the_beams_an_older_file_was_drawn_on_are_tried_too(editor):  # noqa: F8
     assert editor.act("trials_run")["notice"] is None
 
     assert "stock:As drawn" in [row["id"] for row in editor.until(_done)["trials"]["rows"]]
+
+
+def test_a_zero_without_a_range_is_tried_at_the_joint_s_scale_where_it_is_known():
+    setback = trials.TrialParam("setback", 0.0)
+    assert trials.values(setback, zero_reach=120.0) == (120.0,)
+    assert trials.values(setback) == ()

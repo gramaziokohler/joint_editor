@@ -200,6 +200,11 @@ TRIALS_SEND_SECONDS = 0.3
 TRIALS_STOP = "stop"
 
 
+def _section(fixture: Fixture | None) -> float | None:
+    """The largest beam section in `fixture`, mm: the scale a parameter at zero is moved on."""
+    return max((max(beam.width, beam.height) for beam in fixture.beams), default=None) if fixture else None
+
+
 def _no_trials() -> dict:
     """The trials state before any have run."""
     return {"status": "idle", "done": 0, "total": 0, "rows": [], "columns": [], "cells": {}}
@@ -401,6 +406,8 @@ class Bridge:
             host=host, port=port, custom_frontend=custom_frontend, panel=self._panel
         )
         self._fuse_state = FuseState()
+        # Fires the Run that ghosts a failure nothing else Runs again once the fuse is out.
+        self._fuse_timer: threading.Timer | None = None
         # The module the last Run was of: what the fuse and the ghosts are about.
         self._run_module: str | None = None
         # Runs happen on two threads - the stdio one for what the extension
@@ -436,6 +443,8 @@ class Bridge:
         # is drawn on, and how the joint came out on each (ADR-0019).
         self._fixtures: tuple[NamedFixture, ...] = ()
         self._chosen: dict[str, str] = {}
+        # The module's own Fixtures as last offered: one that turns up after is drawn on (ADR-0019 tries own first).
+        self._own_seen: dict[str, set[str]] = {}
         self._current: Fixture | None = None
         self._roles: list[str | None] = []
         self._outcomes: dict[str, str | None] = {}
@@ -448,6 +457,7 @@ class Bridge:
         # long run of them holds up neither the live loop nor the strip.
         self._run_params: tuple = ()
         self._trials: dict = _no_trials()
+        self._trial_source: str | None = None
         self._trial_fixtures: tuple[NamedFixture, ...] = ()
         self._trial_columns: tuple[trials.Column, ...] = ()
         self._trial_view: tuple[str, str] | None = None
@@ -608,6 +618,8 @@ class Bridge:
     def close(self) -> None:
         """Shut down the Knob run thread and the Worker."""
         logger.info("bridge closing")
+        if self._fuse_timer is not None:
+            self._fuse_timer.cancel()
         self._knob_runs.close()
         self._checks.close()
         self._trial_runs.close()
@@ -633,6 +645,9 @@ class Bridge:
             # A Knob can be dragged before the first Run has told this bridge
             # which Fixture the module is paired with. Nothing to run against.
             return False, []
+        if self._trials["status"] in ("done", "stopped") and source != self._trial_source:
+            # Results of other code: still shown, but not as this code's (a running grid sees it itself).
+            self._trials = {**self._trials, "status": "stale"}
         fixture, problems = self._fixture(module_path, source)
         if fixture is None:
             self._send_timeline()
@@ -670,7 +685,7 @@ class Bridge:
                 self._panel.show_run(result)
                 # A timeline has its own panel for these, which writes them into the joint.
                 params = () if self._timeline.active else result.params
-                self._panel.show_params(params, unsaved=len(self._param_overrides))
+                self._panel.show_params(params, unsaved=len(self._param_overrides), zero_reach=_section(fixture))
                 self._roles = [beam.role for beam in result.beams]
                 self._run_params = result.params
                 # Against the Probe this Run was given, not the one the
@@ -680,6 +695,9 @@ class Bridge:
                 # would put one variable's value beside another's label.
                 if probe is not None and probe == self._probe:
                     self._panel.show_probe(probe, result.probes)
+            else:
+                # ADR-0004 ghosts after the fuse without another keystroke, so the fuse Runs it again itself.
+                self._ghost_later(self._fuse_state.failing_since + self._fuse_seconds - time.monotonic())
             self._current = fixture
             self._view_timeline()
         self._send_timeline()
@@ -703,6 +721,14 @@ class Bridge:
         for diagnostic in diagnostics:
             logger.debug("  %s: %s", diagnostic["severity"], diagnostic["message"])
         return pushed, diagnostics
+
+    def _ghost_later(self, delay: float) -> None:
+        """Run the buffer again in `delay` seconds, as it is then, replacing any such Run not yet due."""
+        if self._fuse_timer is not None:
+            self._fuse_timer.cancel()
+        self._fuse_timer = threading.Timer(max(delay, 0.0), lambda: self._knob_runs.submit(self._source))
+        self._fuse_timer.daemon = True
+        self._fuse_timer.start()
 
     def _fixture(self, module_path: str, source: str) -> tuple[Fixture | None, list[dict]]:
         """The Fixture `source` runs against, dragged parameters laid over it; or why there is none."""
@@ -742,6 +768,12 @@ class Bridge:
         wanted = self._chosen.get(module_path)
         offered, drawn = self._for_design(fixtures_for(source, fixture_path))
         self._fixtures = offered
+        own = [one.id for one in offered if one.own]
+        seen = self._own_seen.get(module_path)
+        self._own_seen[module_path] = set(own)
+        arrived = [one for one in own if seen is not None and one not in seen]
+        if arrived:  # written from outside, by Grasshopper's export, or by a copy here
+            wanted = self._chosen[module_path] = arrived[0]
         viewed = self._viewed_trial()
         if viewed is not None:
             named, column = viewed
@@ -845,7 +877,11 @@ class Bridge:
             elif action == "fixture_remove":
                 fixture_file.remove_fixture(path, named.name)
             elif action == "fixture_set":
-                fixture_file.set_beams(path, named.name, _changed_beams(named.fixture.beams, data))
+                # The file's beams, not the last Run's: a field committed before the Run
+                # re-reads the file would undo the one before.
+                stored = next((one for one in fixture_file.own_fixtures(path) if one.name == name), named)
+                beams = with_beams(stored.fixture.beams, len(named.fixture.beams))
+                fixture_file.set_beams(path, name, _changed_beams(beams, data))
             self._chosen[module_path] = f"own:{name}"
         # The choice made for this module is out of date, and so is how it came out.
         self._last_choice.pop(module_path, None)
@@ -915,8 +951,8 @@ class Bridge:
             message = "there are no Fixtures to try this joint on"
             raise ValueError(message)
         params = self._trial_params()
-        columns = trials.columns(params)
-        self._trial_fixtures, self._trial_columns = rows, columns
+        columns = trials.columns(params, zero_reach=_section(self._current))
+        self._trial_fixtures, self._trial_columns, self._trial_source = rows, columns, source
         self._trials = {
             "status": "running",
             "done": 0,

@@ -470,3 +470,11 @@ def test_a_range_comment_that_cannot_be_used_says_why(source, message):
 )
 def test_a_good_range_prose_and_broken_source_say_nothing(source):
     assert range_diagnostics(source) == []
+
+
+def test_a_zero_parameter_is_ranged_on_the_joint_s_scale_where_it_is_known():
+    # A setback of 0 mm on 120 mm beams: a slider of ±1 mm would move nothing.
+    control = NumberControl.claim(0.0, None, zero_reach=120.0)
+    assert (control.minimum, control.maximum) == (-120.0, 120.0)
+    plain = NumberControl.claim(0.0, None)
+    assert (plain.minimum, plain.maximum) == (-1.0, 1.0)

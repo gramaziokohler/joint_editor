@@ -28,7 +28,8 @@ Two rules decide the range, in this order:
    treated as prose.
 2. **Otherwise, the value itself**: 100% either side, so the value you started
    from sits in the middle of its own slider. `12.0` gives `0..24`. Zero has
-   no proportion, so it gets `-1..1`.
+   no proportion, so it gets `-1..1`; a joint parameter in the Panel gets the
+   Fixture's largest beam section either side instead, the joint's scale.
 
 A derived range is **held** while the cursor stays on that variable — otherwise
 it would be recomputed from the value the drag is producing, halving every time

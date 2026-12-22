@@ -209,19 +209,22 @@ class EditorPanel(Panel):
         self._on_save_params = on_save_params
         self._on_clear_agent = on_clear_agent
 
-    def show_params(self, params: Sequence[JointParam], *, unsaved: int = 0) -> None:
+    def show_params(
+        self, params: Sequence[JointParam], *, unsaved: int = 0, zero_reach: float | None = None
+    ) -> None:
         """Offer a control for each of the joint's parameters, and a way to keep what was dragged.
 
         A number gets a slider, ranged as a Knob's is (docs/knobs.md); a bool
         a checkbox. Dragging one re-runs with that value, held in the bridge,
         not the Fixture - `unsaved` is how many such values there are, and
-        while there are any a button writes them into the Fixture.
+        while there are any a button writes them into the Fixture. A zero
+        gets `zero_reach` either side: the joint's scale, which a zero has none of.
         """
         with self._lock:
             names = set()
             for param in params:
                 names.add(param.name)
-                self._show_param(param)
+                self._show_param(param, zero_reach)
             for name in [n for n in self._params if n not in names]:
                 self.remove(PARAM + name)
                 del self._params[name]
@@ -240,7 +243,7 @@ class EditorPanel(Panel):
                 label = f"Clear {count} agent drawing{'s' if count != 1 else ''}"
                 self.add(Button(CLEAR_AGENT, label, on_press=self._on_clear_agent), AGENT)
 
-    def _show_param(self, param: JointParam) -> None:
+    def _show_param(self, param: JointParam, zero_reach: float | None = None) -> None:
         """Update `param`'s control in place, or give it a new one. Callers hold the lock."""
         name, value = param.name, param.value
         control, element = self._params.get(name, (None, None))
@@ -257,12 +260,12 @@ class EditorPanel(Panel):
             # the panel and its node under the pointer.
             if control is not None and isinstance(element, Slider):
                 if not control.fits(value) or value in (control.minimum, control.maximum):
-                    control = NumberControl.claim(value, None) or control
+                    control = NumberControl.claim(value, None, zero_reach=zero_reach) or control
                     element.reshape(control.minimum, control.maximum, control.step)
                     self._params[name] = (control, element)
                 control.update(element, value)
                 return
-            control = NumberControl.claim(value, None)
+            control = NumberControl.claim(value, None, zero_reach=zero_reach)
             assert control is not None  # noqa: S101 - a non-bool number is always claimed
             handler = self._param_handler(name, integral=control.integral)
             element = control.element(PARAM + name, name, value, handler)
