@@ -17,6 +17,7 @@
       :value="shown"
       :disabled="!isNumber"
       :title="isNumber ? `Drag to try values of ${parameter.name}` : 'An expression: type a number to use the slider'"
+      @pointerdown="hold"
       @input="drag(Number(($event.target as HTMLInputElement).value))"
       @change="drop"
     />
@@ -45,6 +46,8 @@ const props = defineProps<{ parameter: Parameter }>();
 const emit = defineEmits<{ set: [field: string, value: string]; slide: [value: string] }>();
 
 const dragging = ref<number | null>(null);
+// The pointer is down on the slider: `dragging` is null between a drag's values, once Python catches up
+const held = ref(false);
 let waiting = false;
 let latest: number | null = null;
 
@@ -64,8 +67,8 @@ function around(current: number) {
 // the pointer as a drag's values come back. It grows when the value leaves it, or is released at
 // its top end, a release at a time, as the Panel's sliders do.
 const kept = ref(around(isNumber.value ? value.value : 0));
-watch([value, dragging], () => {
-  if (dragging.value !== null || !isNumber.value) return;
+watch([value, dragging, held], () => {
+  if (dragging.value !== null || held.value || !isNumber.value) return;
   const { low, high } = kept.value;
   if (value.value < low || value.value >= high) kept.value = around(value.value);
 });
@@ -82,6 +85,13 @@ const range = computed(() => {
 
 function format(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function hold() {
+  held.value = true;
+  const release = () => (held.value = false);
+  window.addEventListener("pointerup", release, { once: true });
+  window.addEventListener("pointercancel", release, { once: true });
 }
 
 function drag(next: number) {
