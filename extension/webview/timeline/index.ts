@@ -18,8 +18,11 @@ export const timeline = definePlugin({
   name: "timeline",
   panels: { timeline: { component: Panels, side: "top" } },
   setup(viewer) {
-    const listen = ({ data }: MessageEvent<{ type?: string; state?: BridgeState }>): void => {
-      if (data?.type === "timeline") receive(data.state ?? null);
+    const listen = ({ data }: MessageEvent<{ type?: string; state?: BridgeState; expertMode?: boolean }>): void => {
+      if (data?.type === "timeline") {
+        designer.expertMode = data.expertMode ?? false;
+        receive(data.state ?? null);
+      }
       // Another bridge, or none: what was shown is not its.
       else if (data?.type === "reset") receive(null);
     };

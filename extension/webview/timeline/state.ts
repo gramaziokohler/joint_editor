@@ -191,7 +191,9 @@ export const designer = reactive<{
   picking: Picking | null;
   /** Why the last action was not done, in words */
   notice: string | null;
-}>({ bridge: null, state: null, version: 0, picking: null, notice: null });
+  /** The `jointEditor.expertMode` setting: whether the No-code / Expert switch is offered */
+  expertMode: boolean;
+}>({ bridge: null, state: null, version: 0, picking: null, notice: null, expertMode: false });
 
 /** Takes a state from the bridge, or forgets the last one. */
 export function receive(next: BridgeState | null): void {

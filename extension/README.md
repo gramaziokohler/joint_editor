@@ -11,7 +11,7 @@ first time you open a Joint Module it sets up the environment for that
 itself: it fetches [uv](https://docs.astral.sh/uv/), and with it Python and a
 pinned `compas_timber`, into its own storage. That needs the network and a
 few minutes, once. To do it ahead of time - before a workshop, or before going
-offline - run **Joint Editor: Install Its Python Environment** from the Command
+offline - run **Joint Editor: Install Python Environment** from the Command
 Palette. The status bar then always says which `compas_timber`
 your joints run against.
 
