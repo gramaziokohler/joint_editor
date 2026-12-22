@@ -147,6 +147,10 @@ next timeline update (e.g. picking another Fixture). The setting handler calls
   each value, so it grew under the pointer as a drag's values came back. It
   is now held still, and grows only when the value leaves it or is released
   at its top end (`ParameterSlider.vue`).
+- [x] **Fixed: held at the top end.** It grew at each Run while the pointer
+  was still down, since `dragging` goes back to `null` whenever Python catches
+  up. The range is now also held while the pointer is down on the slider. In
+  the desktop app: held at 50 for 4 s, 0..50 stays; it grows to 0..100 on release.
 - [x] **Fixed: a zero default.** A joint parameter at zero, in the Panel and
   in Trials, is moved on the Fixture's largest beam section: the Starter's
   `setback` on 60 × 120 beams gets −120..120, and Trials try it at 120. Knobs
@@ -236,6 +240,33 @@ Minor items:
     "replace?" too)
   - Angle on a Grasshopper Fixture
   - `__pycache__` (from Grasshopper)
+
+## Desktop retest after the fixes
+
+The same way as above, with a `.vsix` built from `5f15f69`, in a new
+isolated profile and a new Managed Environment, `expertMode` off to start.
+`pytest`: 490 passed.
+
+| Issue | After the fixes | Seen |
+|---|---|---|
+| [1](#1-a-file-left-broken-never-ghosts) | Fixed | 1 s after the last key, a Run nobody asked for pushes (`pushed=True`); the beams ghost and the status says *2 stale* |
+| [3](#3-a-t-joint-shows-green-on-an-l-fixture-and-grasshopper-refuses-it) | Fixed | An L written as Own: red, 5/6, *The beams meet in L, not T: a Model refuses this joint here*; Trials say the same (23/24) |
+| [4](#4-a-fixture-written-by-grasshopper-is-not-noticed) | Fixed | `beams` written from outside: a Run within 1 s, *Own* appears and is drawn |
+| [5](#5-typing-quickly-through-the-fixture-fields-loses-a-value) | Fixed | Slope, both widths and heights, typed at full speed and at 150 ms a key: every value stays, on screen and in the file |
+| [6](#6-trial-results-do-not-go-stale) | Fixed | After a syntax error: *The code changed since they ran: run them again.* |
+| [7](#7-turning-on-expertmode-shows-no-switch-until-something-else-happens) | Fixed | With the viewport focused, and with `settings.json` the active editor: the switch comes and goes at once |
+| [8](#8-a-parameter-slider-is-useless-for-a-default-of-zero) | Fixed, one gap left (since fixed) | Starter `setback`: −120..120, Trials at 120. A No-code Length holds 0..20 through a drag inside it, **but** held at its top end it doubles at each Run while the pointer is still down: 20 → 1280 in 3 s, and 1280 is written. `dragging` goes back to `null` whenever Python catches up, not on release. The Panel's slider holds −120..120 until release |
+| [9](#9-a-new-joint-can-open-over-the-viewport) | Fixed | With the viewport's group active, the Starter's new `.py` opened in the code group |
+
+No regressions found in scenarios 1, 3, 4 and 10. Minor items:
+
+- Fixed by the way: during a syntax error the strip keeps the stock Fixtures (0/5), not *Own* alone.
+- Still there: the Fixture popover stays open across joints; the first
+  **New Joint from Catalogue** waited about 38 s on a new environment.
+- `Cmd+A` in a Fixture field, then typing within about 150 ms, loses the first
+  character: VS Code sends the select-all back to the webview late. It may have
+  added to what issue 5's desktop row reported.
+- Trials stay stale after an edit is undone back to the code they ran on.
 
 ## Not covered
 
