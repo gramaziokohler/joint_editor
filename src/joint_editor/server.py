@@ -438,6 +438,8 @@ class Bridge:
         # is drawn on, and how the joint came out on each (ADR-0019).
         self._fixtures: tuple[NamedFixture, ...] = ()
         self._chosen: dict[str, str] = {}
+        # The module's own Fixtures as last offered: one that turns up after is drawn on (ADR-0019 tries own first).
+        self._own_seen: dict[str, set[str]] = {}
         self._current: Fixture | None = None
         self._roles: list[str | None] = []
         self._outcomes: dict[str, str | None] = {}
@@ -757,6 +759,12 @@ class Bridge:
         wanted = self._chosen.get(module_path)
         offered, drawn = self._for_design(fixtures_for(source, fixture_path))
         self._fixtures = offered
+        own = [one.id for one in offered if one.own]
+        seen = self._own_seen.get(module_path)
+        self._own_seen[module_path] = set(own)
+        arrived = [one for one in own if seen is not None and one not in seen]
+        if arrived:  # written from outside, by Grasshopper's export, or by a copy here
+            wanted = self._chosen[module_path] = arrived[0]
         viewed = self._viewed_trial()
         if viewed is not None:
             named, column = viewed

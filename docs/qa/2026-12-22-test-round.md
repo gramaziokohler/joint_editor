@@ -92,6 +92,13 @@ shipped L design has to start as T and change topology on the Joint tab.
 
 ### 4. A Fixture written by Grasshopper is not noticed
 
+- [x] **Fixed** (needs a check in the real app). The extension watches
+  `*.json` files and reruns a joint when its Fixture file is written on disk,
+  if the joint is open in an editor. This replaces the old save hook, so a
+  Fixture saved in VS Code for a joint that is not open no longer runs it.
+  The bridge draws on an Own Fixture that has just turned up for a module
+  (`_own_seen` in server.py).
+
 After *export* writes `<name>.fixture.json`, the viewport keeps showing the
 stock Fixtures. *Own* appears only after something re-runs the module
 (switching tabs). Even then the view stays on the stock Fixture it was on,

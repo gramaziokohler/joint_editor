@@ -253,6 +253,20 @@ def test_a_module_left_broken_ghosts_once_the_fuse_is_out_without_another_run(ed
     assert editor.bridge._viewport.pushed[-1].load_failure is not None
 
 
+def test_an_own_fixture_written_from_outside_is_the_one_drawn_on(editor):
+    # Grasshopper's export: the joint is on a Fixture already, and the file gains another.
+    editor.run("a")
+    path = editor.folder / "a.fixture.json"
+    data = json.loads(path.read_text())
+    beam = {"centerline": [[0, 0, 0], [100, 0, 0]], "width": 30.0, "height": 5}
+    path.write_text(json.dumps({**data, "fixtures": [{"name": "from grasshopper", "beams": [beam]}]}))
+
+    editor.run("a")
+    editor.run("a")  # and it stays chosen
+
+    assert editor.ran()[-2:] == [("a.py", 30.0), ("a.py", 30.0)]
+
+
 def test_a_run_the_editor_moved_on_from_does_not_happen(editor):
     # Queued for `a`, reached after the editor is already on `b`: it would
     # draw a's source against b's Fixture, over b.
