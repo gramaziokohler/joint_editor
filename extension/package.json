@@ -2,7 +2,7 @@
   "name": "joint-editor",
   "displayName": "Joint Editor",
   "description": "Live loop for developing compas_timber joints: edit a Joint Module, see the resulting beam geometry update as you type.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "gramaziokohler",
   "private": true,
   "license": "MIT",
