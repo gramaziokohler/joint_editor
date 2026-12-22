@@ -1,6 +1,8 @@
 [project]
 site_name = "Joint Editor"
 site_description = "A VS Code extension for designing compas_timber joints, from steps or in Python."
+repo_url = "https://github.com/gramaziokohler/joint_editor"
+repo_name = "gramaziokohler/joint_editor"
 nav = [
   { "Home" = "index.md" },
   { "Walkthrough" = [
