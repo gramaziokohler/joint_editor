@@ -868,7 +868,11 @@ class Bridge:
             elif action == "fixture_remove":
                 fixture_file.remove_fixture(path, named.name)
             elif action == "fixture_set":
-                fixture_file.set_beams(path, named.name, _changed_beams(named.fixture.beams, data))
+                # The file's beams, not the last Run's: a field committed before the Run
+                # re-reads the file would undo the one before.
+                stored = next((one for one in fixture_file.own_fixtures(path) if one.name == name), named)
+                beams = with_beams(stored.fixture.beams, len(named.fixture.beams))
+                fixture_file.set_beams(path, name, _changed_beams(beams, data))
             self._chosen[module_path] = f"own:{name}"
         # The choice made for this module is out of date, and so is how it came out.
         self._last_choice.pop(module_path, None)

@@ -267,6 +267,17 @@ def test_an_own_fixture_written_from_outside_is_the_one_drawn_on(editor):
     assert editor.ran()[-2:] == [("a.py", 30.0), ("a.py", 30.0)]
 
 
+def test_fixture_fields_committed_before_a_run_rereads_the_file_all_stay(editor):
+    # Tab, Tab, Tab through the form: each commit comes before the Run that the last one caused.
+    editor.run("a")
+    editor.bridge._knob_runs.close()
+    editor.bridge._change_fixture("fixture_set", {"field": "width", "value": 30, "index": 0})
+    editor.bridge._change_fixture("fixture_set", {"field": "height", "value": 7, "index": 0})
+
+    (beam,) = json.loads((editor.folder / "a.fixture.json").read_text())["beams"]
+    assert (beam["width"], beam["height"]) == (30, 7)
+
+
 def test_a_run_the_editor_moved_on_from_does_not_happen(editor):
     # Queued for `a`, reached after the editor is already on `b`: it would
     # draw a's source against b's Fixture, over b.

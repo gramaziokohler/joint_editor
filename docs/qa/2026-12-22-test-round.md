@@ -106,6 +106,12 @@ not on the Own one the README says is tried first.
 
 ### 5. Typing quickly through the Fixture fields loses a value
 
+- [x] **Fixed.** A field's change was built on the beams of the last Run,
+  which the Run after the previous field's write had not yet refreshed, so it
+  wrote the earlier field's value back. It is now built on the beams in the
+  file (`_change_fixture` in server.py). A field just left may still show its
+  old value until that Run arrives.
+
 In a duplicated Fixture: type the slope, Tab, type the width, Tab, type the
 height, Tab. The width (80) reverted to 60, in the view and in the file.
 Typed on its own with a pause, it saved. The refresh from one field's commit
