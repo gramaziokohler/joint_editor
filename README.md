@@ -1,5 +1,11 @@
 # Joint Editor
 
+[![Marketplace](https://vsmarketplacebadges.dev/version/gramaziokohler.joint-editor.svg)](https://marketplace.visualstudio.com/items?itemName=gramaziokohler.joint-editor)
+[![Installs](https://vsmarketplacebadges.dev/installs/gramaziokohler.joint-editor.svg)](https://marketplace.visualstudio.com/items?itemName=gramaziokohler.joint-editor)
+[![Publish](https://github.com/gramaziokohler/joint_editor/actions/workflows/publish.yml/badge.svg)](https://github.com/gramaziokohler/joint_editor/actions/workflows/publish.yml)
+[![Docs](https://img.shields.io/badge/docs-latest-blue)](https://gramaziokohler.github.io/joint_editor/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A VS Code extension for writing new `compas_timber` joints, with a live loop:
 edit the joint, in steps or in Python, and the beam geometry it produces
 redraws beside the code as you type. What comes out is an ordinary Python
