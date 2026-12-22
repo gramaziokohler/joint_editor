@@ -485,6 +485,10 @@ class Bridge:
 
     def _look_at(self, request: dict) -> None:
         """Take the module, its text and its Fixture's path from a message that says what the editor is on."""
+        if request["module_path"] != self._module_path:
+            # Trials are of the module they ran on: another one is drawn on its own Fixtures, with no grid.
+            self._trial_runs.submit(TRIALS_STOP)
+            self._trial_view, self._trials = None, _no_trials()
         self._module_path = request["module_path"]
         self._source = _with_newlines(request["module_source"])
         self._fixture_path = request["fixture_path"]

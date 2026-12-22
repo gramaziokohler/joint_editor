@@ -191,6 +191,20 @@ def test_a_beam_added_while_a_trial_is_drawn_is_drawn_too(editor):  # noqa: F811
     assert len(editor.bridge._current.beams) == 3
 
 
+def test_another_module_is_not_drawn_on_the_trial_of_the_last(editor):  # noqa: F811
+    editor.run()
+    editor.act("trials_run")
+    editor.until(_done)
+    editor.act("trials_view", row="preset:30°", column=trials.AS_IS)
+    editor.run()
+
+    editor.path = editor.folder / "other.py"
+    assert editor.run()["pushed"]
+
+    assert not editor.bridge._last_choice[str(editor.path)].label.startswith("trial")
+    assert editor.until(lambda state: state["trials"]["viewing"] is None)["trials"]["status"] == "idle"
+
+
 def test_the_beams_an_older_file_was_drawn_on_are_tried_too(editor):  # noqa: F811
     editor.fixture_path.unlink()
     editor.source = _with_drawn_beams(_design(), *DRAWN_T)
