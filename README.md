@@ -290,6 +290,28 @@ completion and validation in files called `*.fixture.json`, from
 [extension/media/fixture.schema.json](extension/media/fixture.schema.json). With another
 `jointEditor.fixtureSuffix`, add it to VS Code's own `json.schemas` setting.
 
+## From Grasshopper
+
+[grasshopper/joint_editor.gh](grasshopper/joint_editor.gh) takes a joint between a
+design and the Joint Editor, both ways. Copy it into the folder your joints are in
+(Rhino 8, in millimetres, with the COMPAS Timber Grasshopper components):
+
+1. **Design**: the beams of one junction. It comes with an L corner.
+2. In VS Code, **Joint Editor: New Joint from Catalogue** (or from Starter), saved as
+   `<name>.py` next to the `.gh` file.
+3. **Fixture from Beams**: the same name, then *export*. The beams go into
+   `<name>.fixture.json`, cropped to `reach` (600 mm) either side of where they
+   meet and moved so that point is the origin, each with its `z_vector`. Only the beams
+   are replaced: a timeline's steps, your own Fixtures and the parameters stay. In the
+   Joint Editor they are the joint's **Own** Fixture, tried before the stock ones.
+   Export again whenever the design changes.
+4. **Joint from Module** loads `<name>.py`, and again each time you save it. Its `rule`
+   goes into the COMPAS Timber **Model** component, which puts the joint on these beams,
+   in the order of the Fixture's `role_bindings`, with its `params`.
+
+The code is in the two script components; there is nothing to install. The joint
+runs on the COMPAS Timber that Rhino has, which may not be the Joint Editor's version.
+
 ## Run it from the terminal
 
 No VS Code needed. `joint-editor new my_joint.py` gives you a working pair to
