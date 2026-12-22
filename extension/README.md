@@ -31,4 +31,4 @@ stock L, T or X one, picked by its `SUPPORTED_TOPOLOGY`. The viewport opens in a
 is where both halves of the loop write.
 
 Full docs — what a Fixture is, what the viewport's UI can do, how to drag a
-value or probe one — live in the repository's own README.
+value or probe one — are at <https://gramaziokohler.github.io/joint_editor/>.

@@ -3,9 +3,13 @@
   "displayName": "Joint Editor",
   "description": "Live loop for developing compas_timber joints: edit a Joint Module, see the resulting beam geometry update as you type.",
   "version": "0.1.0",
-  "publisher": "joint-editor",
+  "publisher": "gramaziokohler",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gramaziokohler/joint_editor.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -165,7 +169,7 @@
     "typecheck": "tsc --noEmit -p ./ && vue-tsc -p webview",
     "vendor": "node scripts/vendor-wheels.mjs",
     "vscode:prepublish": "npm run typecheck && npm run compile && npm run vendor",
-    "package": "vsce package --allow-missing-repository"
+    "package": "vsce package"
   },
   "devDependencies": {
     "@compas-dev/compas-threejs-ts": "^2.0.0",
@@ -173,7 +177,7 @@
     "@types/three": "^0.182.0",
     "@types/vscode": "^1.85.0",
     "@types/ws": "^8.18.2",
-    "@vscode/vsce": "^3.2.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.25.12",
     "lucide-vue-next": "^0.563.0",
     "three": "^0.182.0",

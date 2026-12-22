@@ -13,11 +13,6 @@ esbuild.mjs
 # Source maps point at `src/`, which isn't in here.
 out/**/*.map
 
-# Left over from VS Code's "Add Docker Files" - it has nothing to do with
-# running the extension.
-Dockerfile
-.dockerignore
-
 # The wheels in vendor/ are the point of the archive's other half, so they
 # stay. What builds them does not - it needs the repo either way.
 scripts/**
