@@ -276,3 +276,93 @@ No regressions found in scenarios 1, 3, 4 and 10. Minor items:
   and drilling geometry is correct was not checked.
 - **The Topology dropdown.** Native dropdowns inside the webview could not be
   driven from the test browser, so changing a joint's topology was not tried.
+
+## Marketplace 0.2.1 on a clean VS Code
+
+The ten scenarios again, with **Joint Editor 0.2.1 installed from the
+Marketplace** (`code --install-extension gramaziokohler.joint-editor`, which
+pulled in `ms-python.python` 2026.14, Pylance and Python Environments 1.46),
+in VS Code 1.150 on macOS with a new, isolated profile and extensions folder.
+uv's cache and Python installs were also new, so nothing came from earlier
+rounds. Driven over CDP as before; Rhino 8 / Grasshopper for scenario 7.
+`expertMode` off to start.
+
+Following the install page: trust the folder, then **Install Python
+Environment**. It fetched uv, Python 3.13 and `compas_timber` 3.0.2 in about
+64 s, with a toast at each stage. After that, the first **New Joint from
+Catalogue** showed its picker in 2.4 s.
+
+| # | Scenario | Result |
+|---|---|---|
+| 1 | New Joint from Catalogue, T butt, `expertMode` off | Pass. 2 steps, Fixtures 5/5, no mode switch. Imports flagged: see [A](#a-pylance-never-gets-the-managed-environment) |
+| 2 | No-code: Keep, undo, click a beam then **+** Drilling, Length parameter used as the diameter, drag, Suppress, Delete | Pass. Module and `.fixture.json` follow each edit (the module through its editor buffer). The beam click hit first time |
+| 3 | No-code → Expert, `hole_dia=20` → `25` → No-code | Pass. Back in the parameter and the docstring |
+| 4 | Expert, a line no step can hold → No-code | Pass. *Keep my code*, *Drop my changes* and editor Undo do what the banner says |
+| 5 | Empty T, Tenon & mortise, a Fixture made in the editor | Pass. Angle 75, slope 15, 80 × 140, 70 × 160 typed through with Tab: all kept, on screen and in the file. The joint failing on it is explained in the popover |
+| 6 | New Joint from Starter: taken name, Knob, `setback`, Probe | Pass. A taken name gets the native *already a joint… Pick Another Name* and is never overwritten. Knob `self.taper = 4.0` drags (0..8) and rewrites the literal. `setback` −120..120. Probe on `face = …` draws the frame |
+| 7 | Grasshopper: the L corner exported onto the Empty T, and onto a catalogue L butt | Pass. Empty T: *Own* appears within a second, red, *The beams meet in L, not T: a Model refuses this joint here*, and Grasshopper's Model refuses it too. L butt: Model with 1 joint, 0 errors; a save in VS Code reloads *Joint from Module*. See [B](#b-the-grasshopper-workflow-is-not-documented-for-marketplace-users) |
+| 8 | Trials: run, open a cell, Back, change the code | Pass. 23/23, *Drawing Rolled 45°*, Back, then *The code changed since they ran: run them again.* |
+| 9 | Syntax and runtime errors; switching joints with a trial drawn | Pass. A syntax error is withheld (`pushed=False`), then ghosts 1 s later with no keystroke (*2 stale*, strip keeps the stock Fixtures at 0/5). `1 / 0` squiggles and ghosts. The Starter, switched to, draws on its own Fixture |
+| 10 | `expertMode` off on a hand-edited joint; Reload Window | Pass. The hand-edited joint keeps its switch; a No-code one loses it. Tabs, viewport and Fixture come back after Reload |
+
+Issues 1 and 3 to 9 above hold in the published build. Issue 2 (picking) was
+not seen: every beam click hit.
+
+### A. Pylance never gets the Managed Environment
+
+- [x] **Fixed.** The Environments extension is taken to own the selection only
+  where the Python extension hands it over: installed and
+  `python.useEnvironmentsExtension` on (`environmentsOwnSelection` in
+  interpreter.ts). Otherwise the selection is made through the Python
+  extension too, and checked there. The Environments extension is still told,
+  since its status bar item shows the interpreter either way. Checked with a
+  `.vsix` in two new profiles, with the setting off (the default) and on: in
+  both, Pylance's `pythonPath` is the Managed Environment, a new T butt has 0
+  problems, and the status bar shows *joint-editor (3.13.12)*.
+
+After **Install Python Environment** the toast says *Joint Editor selected its
+Python environment, so that the imports in your joints resolve in the editor*,
+and the status bar shows *joint-editor (3.13.12)*. But every `compas` and
+`compas_timber` import is flagged *could not be resolved* (7 on a new T butt,
+23 across four joints). The Python Language Server log shows Pylance still on
+`/opt/homebrew/bin/python3`, and it stays there after Reload Window.
+
+`selectInterpreter` in [interpreter.ts](../../extension/src/interpreter.ts)
+calls the Python Environments extension's `setEnvironment` whenever that
+extension is installed, and returns. With these versions the Python extension
+still runs its own selection (its *Select Interpreter* picker is the old one,
+and the Managed Environment is not listed there), and Pylance follows that one.
+So the selection reaches the Environments extension's status item and nothing
+else.
+
+Workaround, and the check that this is the cause: *Python: Select
+Interpreter → Enter interpreter path…* with the Managed Environment's
+`bin/python`. Pylance switches at once and the 23 warnings go.
+
+Every new user hits this: the first file they see is full of red imports.
+
+### B. The Grasshopper workflow is not documented for Marketplace users
+
+The README no longer mentions Grasshopper, the website has nothing on it, and
+`joint_editor.gh` is not in the `.vsix`. Someone who installed from the
+Marketplace has no way to find the file or the round trip. The panel inside
+the `.gh` explains it well once you have the file.
+
+### Minor
+
+- New: in Restricted Mode none of the commands exist (the extension is not
+  activated), and the install page does not say to trust the folder first.
+- New: the wheel inside 0.2.1 is `joint_editor-0.1.0`. Harmless, but the
+  versions do not match if someone compares them.
+- Fixed since the first round: a beam's chip no longer moves **+**; the kind
+  dropdown reads "Length"; the first **New Joint** no longer waits on the
+  environment once it is installed.
+- Still there:
+  - the selected step's reference face z-fights with the beam's face
+  - the Fixture popover stays open across joints
+  - Trials stay stale after an undo back to the code they ran on
+  - *Joint from Module* writes `__pycache__` into the joints folder
+  - a parameter on a hand-edited No-code joint (`hole_dia`) is not tried by
+    Trials: only an *as is* column. Not looked into
+- Not retried: Angle on a Grasshopper Fixture, the topology dropdown, VS Code
+  for the web, whether the geometry is right.

@@ -36,8 +36,11 @@ export function expandWorkspaceFolder(value: string, resource: vscode.Uri): stri
   return value.replace(/\$\{workspaceFolder\}/g, folder.uri.fsPath);
 }
 
-// The Python Environments extension owns the selection where it is installed;
-// the Python extension's `updateActiveEnvironmentPath` then changes nothing.
+// The Python Environments extension owns the selection only where the Python
+// extension hands it over (see `environmentsOwnSelection`); the Python
+// extension's `updateActiveEnvironmentPath` then changes nothing. Installed
+// but not handed it, it still shows the status bar's interpreter item, while
+// Pylance follows the Python extension's own selection.
 interface PythonEnvironmentsApi {
   resolveEnvironment(context: vscode.Uri): Promise<object | undefined>;
   getEnvironment(scope: vscode.Uri): Promise<{ execInfo?: { run?: { executable?: string } } } | undefined>;
@@ -52,6 +55,17 @@ async function pythonEnvironmentsApi(): Promise<PythonEnvironmentsApi | undefine
   return extension.isActive ? extension.exports : await extension.activate();
 }
 
+/**
+ * The Python extension's own test (`useEnvExtension()`): the setting is off by
+ * default, and turned on for some users by experiment.
+ */
+function environmentsOwnSelection(): boolean {
+  return (
+    vscode.extensions.getExtension("ms-python.vscode-python-envs") !== undefined &&
+    vscode.workspace.getConfiguration("python").get<boolean>("useEnvironmentsExtension", false)
+  );
+}
+
 async function pythonExtensionApi(): Promise<PythonExtensionApi | undefined> {
   const extension = vscode.extensions.getExtension<PythonExtensionApi>("ms-python.python");
   if (!extension) {
@@ -62,8 +76,10 @@ async function pythonExtensionApi(): Promise<PythonExtensionApi | undefined> {
 
 /** The interpreter the Python extension has selected for `resource`. */
 export async function selectedInterpreter(resource: vscode.Uri): Promise<string> {
-  // Where it is installed, the Python extension's own record can be stale.
-  const fromEnvs = (await (await pythonEnvironmentsApi())?.getEnvironment(resource))?.execInfo?.run?.executable;
+  // Where the Environments extension owns it, the Python extension's own record can be stale.
+  const fromEnvs = environmentsOwnSelection()
+    ? (await (await pythonEnvironmentsApi())?.getEnvironment(resource))?.execInfo?.run?.executable
+    : undefined;
   if (fromEnvs) {
     return fromEnvs;
   }
@@ -84,8 +100,11 @@ export async function selectInterpreter(pythonPath: string, resource: vscode.Uri
   const envs = await pythonEnvironmentsApi();
   const resolved = await envs?.resolveEnvironment(vscode.Uri.file(pythonPath));
   if (envs && resolved) {
+    // Its status bar item shows this whether or not it owns the selection.
     await envs.setEnvironment(folder?.uri ?? resource, resolved);
-    return;
+    if (environmentsOwnSelection()) {
+      return;
+    }
   }
   const environments = (await pythonExtensionApi())?.environments;
   if (environments) {
