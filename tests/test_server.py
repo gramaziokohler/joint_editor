@@ -241,6 +241,18 @@ def test_the_fuse_still_holds_back_a_module_that_breaks_while_being_typed(editor
     assert editor.bridge._viewport.forgotten == forgotten
 
 
+def test_a_module_left_broken_ghosts_once_the_fuse_is_out_without_another_run(editor):
+    editor.run("a")
+    pushes = len(editor.bridge._viewport.pushed)
+    editor.sources["a"] = "broken"
+
+    assert editor.bridge.handle_run(editor._request("a", fuse_seconds=0.05))["pushed"] is False
+    editor.bridge._wire.wait()  # the fuse's own Run reports its diagnostics as an event
+
+    assert len(editor.bridge._viewport.pushed) == pushes + 1
+    assert editor.bridge._viewport.pushed[-1].load_failure is not None
+
+
 def test_a_run_the_editor_moved_on_from_does_not_happen(editor):
     # Queued for `a`, reached after the editor is already on `b`: it would
     # draw a's source against b's Fixture, over b.

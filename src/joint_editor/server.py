@@ -401,6 +401,8 @@ class Bridge:
             host=host, port=port, custom_frontend=custom_frontend, panel=self._panel
         )
         self._fuse_state = FuseState()
+        # Fires the Run that ghosts a failure nothing else Runs again once the fuse is out.
+        self._fuse_timer: threading.Timer | None = None
         # The module the last Run was of: what the fuse and the ghosts are about.
         self._run_module: str | None = None
         # Runs happen on two threads - the stdio one for what the extension
@@ -608,6 +610,8 @@ class Bridge:
     def close(self) -> None:
         """Shut down the Knob run thread and the Worker."""
         logger.info("bridge closing")
+        if self._fuse_timer is not None:
+            self._fuse_timer.cancel()
         self._knob_runs.close()
         self._checks.close()
         self._trial_runs.close()
@@ -680,6 +684,9 @@ class Bridge:
                 # would put one variable's value beside another's label.
                 if probe is not None and probe == self._probe:
                     self._panel.show_probe(probe, result.probes)
+            else:
+                # ADR-0004 ghosts after the fuse without another keystroke, so the fuse Runs it again itself.
+                self._ghost_later(self._fuse_state.failing_since + self._fuse_seconds - time.monotonic())
             self._current = fixture
             self._view_timeline()
         self._send_timeline()
@@ -703,6 +710,14 @@ class Bridge:
         for diagnostic in diagnostics:
             logger.debug("  %s: %s", diagnostic["severity"], diagnostic["message"])
         return pushed, diagnostics
+
+    def _ghost_later(self, delay: float) -> None:
+        """Run the buffer again in `delay` seconds, as it is then, replacing any such Run not yet due."""
+        if self._fuse_timer is not None:
+            self._fuse_timer.cancel()
+        self._fuse_timer = threading.Timer(max(delay, 0.0), lambda: self._knob_runs.submit(self._source))
+        self._fuse_timer.daemon = True
+        self._fuse_timer.start()
 
     def _fixture(self, module_path: str, source: str) -> tuple[Fixture | None, list[dict]]:
         """The Fixture `source` runs against, dragged parameters laid over it; or why there is none."""
