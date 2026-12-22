@@ -84,6 +84,11 @@
           "default": ".fixture.json",
           "description": "Filename suffix identifying a Joint Module's paired Fixture, e.g. \"my_joint.py\" + \"my_joint.fixture.json\"."
         },
+        "jointEditor.expertMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the No-code / Expert switch under the viewport, to work on a timeline joint's code. Off, only No-code is offered; a joint edited by hand can still be brought back to No-code."
+        },
         "jointEditor.viewportLocation": {
           "type": "string",
           "enum": [

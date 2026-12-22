@@ -191,7 +191,8 @@ export class ViewerPanel implements vscode.Disposable {
    * kept: the page asks for it when it opens.
    */
   showTimeline(state: unknown): void {
-    this.post({ type: "timeline", state });
+    const expertMode = vscode.workspace.getConfiguration("jointEditor").get<boolean>("expertMode", false);
+    this.post({ type: "timeline", state, expertMode });
   }
 
   /** Empties the scene, along with the replay a reopened webview would be filled from. */

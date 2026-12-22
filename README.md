@@ -122,7 +122,9 @@ This is **No-code** mode. **Expert**, next to it under the 3D view, brings up
 the same joint's code to work on like any other Joint Module. Going back to
 **No-code** takes along the numbers you changed. Anything else you wrote has no
 step to go to, so you are asked whether to keep your code or drop your changes.
-A joint written by hand only has **Expert**.
+A joint written by hand only has **Expert**. The switch is off by default: turn
+on `jointEditor.expertMode` in the settings to see it. Off, it still shows up
+on a joint edited by hand, so you can bring it back to **No-code**.
 
 The steps are kept in the `.fixture.json` beside the Python file, along with
 any [Fixtures](#the-fixtures-under-the-view) of your own. Move, rename and
