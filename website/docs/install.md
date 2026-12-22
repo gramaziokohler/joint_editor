@@ -2,9 +2,8 @@
 
 You need [VS Code](https://code.visualstudio.com/) 1.85 or later.
 
-1. Download the `.vsix` file from the latest [release](https://github.com/gramaziokohler/joint_editor/releases).
-2. In VS Code, open the Command Palette and run **Extensions: Install from VSIX…**. Pick the file you downloaded.
-3. Run **Joint Editor: Install Its Python Environment**. It needs the network and takes a few minutes, once.
+1. In VS Code's Extensions view, search for **Joint Editor** and install it. Or run `code --install-extension gramaziokohler.joint-editor`.
+2. Open the Command Palette and run **Joint Editor: Install Python Environment**. It needs the network and takes a few minutes, once.
 
 The environment is Joint Editor's own. It brings a pinned `compas_timber`, and leaves your Python installations alone.
 

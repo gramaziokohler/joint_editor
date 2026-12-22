@@ -1,0 +1,40 @@
+# The website/ Zensical site, built and deployed to GitHub Pages on every
+# merge to main that changes it. Pages' source must be set to "GitHub Actions".
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time; a newer push replaces a queued one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build the site
+        working-directory: website
+        run: uvx zensical@0.1.7 build --strict  # pinned while Zensical is in beta, as website/README.md says
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/site
+      - id: deploy
+        uses: actions/deploy-pages@v5
