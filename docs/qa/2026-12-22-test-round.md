@@ -159,6 +159,11 @@ its range after a drag: dragging 10 → 20 changed the range from 0–20 to 0–
 
 ### 9. A new joint can open over the viewport
 
+- [x] **Fixed** (did not reproduce on desktop; not retried on the web). The
+  new file was moved off the viewport only once its first Run came back
+  (`runIfJointModule`), which on a slow first Run is late or racy. **New
+  Joint** now moves it out of the viewport's group as soon as it opens.
+
 If the viewport's editor group has focus when **New Joint from Catalogue**
 runs, the new `.py` opens in that group and covers the viewport.
 

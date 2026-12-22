@@ -531,7 +531,11 @@ async function newJointAt(target: vscode.Uri, template?: string): Promise<void> 
 
   const [modulePath] = outcome.stdout.trim().split(/\r?\n/);
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(modulePath));
-  await vscode.window.showTextDocument(document);
+  const editor = await vscode.window.showTextDocument(document);
+  // Opened over the viewport, it makes way now, not once its first Run is back (`runIfJointModule`).
+  if (viewer.coveredIn(editor.viewColumn)) {
+    await vscode.commands.executeCommand("workbench.action.moveEditorToLeftGroup");
+  }
 }
 
 /**
