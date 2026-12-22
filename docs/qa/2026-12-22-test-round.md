@@ -119,6 +119,10 @@ seems to overwrite the next field while it is being typed in.
 
 ### 6. Trial results do not go stale
 
+- [x] **Fixed.** Trials remember the code they ran on. A Run of other code
+  (an edit, a dragged value, a syntax error) marks finished or stopped results
+  stale, and the grid says *The code changed since they ran: run them again.*
+
 After a run, change the code (a real change, e.g. `setback` default
 `0.0` → `5.0`), or even break it with a syntax error. The grid still says
 *72/72 ran*, all green. The README says a code change stops the trials. A run

@@ -12,7 +12,7 @@
       Runs the joint on every Fixture and on more situations (sharper angles, slopes, rolled beams, other sections), with
       each parameter at its low and its high. Green means it ran; whether it is a good joint there is for you to see.
     </p>
-    <p v-else-if="trials.status === 'stale'" class="jd-error">The code changed while they ran: run them again.</p>
+    <p v-else-if="trials.status === 'stale'" class="jd-error">The code changed since they ran: run them again.</p>
     <p v-else-if="trials.status === 'stopped'" class="jd-hint">Stopped. What ran is below.</p>
 
     <div v-if="viewing" class="jd-banner">

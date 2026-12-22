@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -276,6 +277,23 @@ def test_fixture_fields_committed_before_a_run_rereads_the_file_all_stay(editor)
 
     (beam,) = json.loads((editor.folder / "a.fixture.json").read_text())["beams"]
     assert (beam["width"], beam["height"]) == (30, 7)
+
+
+def test_trials_that_finished_go_stale_when_the_code_changes(editor):
+    editor.run("a")
+    editor.bridge._trial_action("trials_run", {})
+    for _ in range(500):
+        if editor.bridge._trials["status"] == "done":
+            break
+        time.sleep(0.01)
+    assert editor.bridge._trials["status"] == "done"
+
+    editor.run("a")  # the same code: still current
+    assert editor.bridge._trials["status"] == "done"
+
+    editor.sources["a"] = "x = object()  # changed\n"
+    editor.run("a")
+    assert editor.bridge._trials["status"] == "stale"
 
 
 def test_a_run_the_editor_moved_on_from_does_not_happen(editor):

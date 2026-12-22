@@ -98,7 +98,7 @@ export interface TrialCell {
 
 /** The joint run on every Fixture and preset, at each parameter's low and high (ADR-0025). */
 export interface Trials {
-  /** "stale": the code changed while they ran, so what is there is of other code */
+  /** "stale": the code changed since they ran, so what is there is of other code */
   status: "idle" | "running" | "done" | "stale" | "stopped";
   done: number;
   total: number;

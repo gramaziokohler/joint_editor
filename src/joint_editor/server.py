@@ -452,6 +452,7 @@ class Bridge:
         # long run of them holds up neither the live loop nor the strip.
         self._run_params: tuple = ()
         self._trials: dict = _no_trials()
+        self._trial_source: str | None = None
         self._trial_fixtures: tuple[NamedFixture, ...] = ()
         self._trial_columns: tuple[trials.Column, ...] = ()
         self._trial_view: tuple[str, str] | None = None
@@ -639,6 +640,9 @@ class Bridge:
             # A Knob can be dragged before the first Run has told this bridge
             # which Fixture the module is paired with. Nothing to run against.
             return False, []
+        if self._trials["status"] in ("done", "stopped") and source != self._trial_source:
+            # Results of other code: still shown, but not as this code's (a running grid sees it itself).
+            self._trials = {**self._trials, "status": "stale"}
         fixture, problems = self._fixture(module_path, source)
         if fixture is None:
             self._send_timeline()
@@ -943,7 +947,7 @@ class Bridge:
             raise ValueError(message)
         params = self._trial_params()
         columns = trials.columns(params)
-        self._trial_fixtures, self._trial_columns = rows, columns
+        self._trial_fixtures, self._trial_columns, self._trial_source = rows, columns, source
         self._trials = {
             "status": "running",
             "done": 0,
