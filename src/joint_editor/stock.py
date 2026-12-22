@@ -118,6 +118,12 @@ def _topologies(source: str) -> dict[str, str | None]:
     return {c.name: c.topology or next(filter(None, map(_imported_topology, c.bases)), None) for c in outline(source)}
 
 
+def supported_topology(source: str) -> str | None:
+    """The one topology the joint classes in `source` support (e.g. `"TOPO_T"`); `None` if not exactly one."""
+    known = set(filter(None, _topologies(source).values())) - {UNKNOWN}
+    return next(iter(known)) if len(known) == 1 else None
+
+
 def _sharing(own: tuple[NamedFixture, ...], shipped: tuple[NamedFixture, ...]) -> tuple[NamedFixture, ...] | None:
     """`shipped` with the module's parameters and Role Bindings; `None` where they cannot apply.
 
@@ -135,8 +141,8 @@ def _sharing(own: tuple[NamedFixture, ...], shipped: tuple[NamedFixture, ...]) -
 
 def _stock_for(source: str) -> tuple[NamedFixture, ...]:
     """The Stock Fixtures of the one topology the classes in `source` support; none if not one."""
-    known = set(filter(None, _topologies(source).values())) - {UNKNOWN}
-    return stock_fixtures(next(iter(known))) if len(known) == 1 else ()
+    topology = supported_topology(source)
+    return stock_fixtures(topology) if topology else ()
 
 
 def fixtures_for(source: str, paired_path: str | Path) -> tuple[NamedFixture, ...]:

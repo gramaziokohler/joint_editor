@@ -72,6 +72,8 @@ from joint_editor.result import ProbeObservation
 from joint_editor.result import RefSideFrame
 from joint_editor.result import RunResult
 from joint_editor.result import SyntaxFailure
+from joint_editor.stock import supported_topology
+from joint_editor.timeline.runtime import found_topology
 
 # The Worker calls what it is asked for by its name in this module: the timeline's, too (ADR-0020).
 from joint_editor.timeline.view import pick as timeline_pick
@@ -446,7 +448,23 @@ def check(source: str, fixture: Fixture, *, filename: str = "<joint_module>") ->
         return str(exc)
     undrawn = {failure.message for failure in result.debug_mark_failures}
     problems = [found.message for found in diagnostics_from_result(result) if found.message not in undrawn]
-    return problems[0] if problems else None
+    return problems[0] if problems else _topology_problem(source, fixture)
+
+
+def _topology_problem(source: str, fixture: Fixture) -> str | None:
+    """Why a Model would refuse the joint on `fixture`: its two beams meet other than as the class supports.
+
+    A joint's class does not check this itself, so it runs; Grasshopper's Model does, and refuses it.
+    """
+    expected = supported_topology(source)
+    if expected is None or len(fixture.beams) != 2:  # noqa: PLR2004 - a topology is of two beams
+        return None
+    found, _ = found_topology([spec.to_beam() for spec in fixture.beams])
+    wanted = expected.removeprefix("TOPO_")
+    # shortcut: beams that do not meet at all pass, since the Model's own distance tolerance is not known here.
+    if found is None or found == wanted:
+        return None
+    return f"The beams meet in {found}, not {wanted}: a Model refuses this joint here"
 
 
 # How much of a value's `repr` an agent gets back: more than the Panel's one

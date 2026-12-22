@@ -53,6 +53,11 @@ ghosting after 1 s of continuous failure, without another keystroke.
 
 ### 2. Picking in the view sometimes hits nothing
 
+- [x] **Not reproducible.** It does not happen in the desktop app, and no cause
+  was found by reading the code: `pointerRay` and the render both follow the
+  canvas, the viewer never changes a mesh in place, and its materials are
+  double-sided. Reopen it if it is seen again in VS Code for the web.
+
 With a reference field being picked (*Along* on a Drilling, *Cut with* on a
 Cut), hovering or clicking cross_beam gave *nothing there can go in that
 field*. A log line in `_point_at` showed the webview sending `hits: []` while
@@ -69,6 +74,12 @@ It does not reproduce in the desktop app: see
 [Desktop retest](#desktop-retest).
 
 ### 3. A T joint shows green on an L Fixture, and Grasshopper refuses it
+
+- [x] **Fixed** (the editor side). A Fixture whose two beams meet in a
+  topology other than the joint class's `SUPPORTED_TOPOLOGY` now shows red in
+  the strip and in Trials: *The beams meet in L, not T: a Model refuses this
+  joint here* (`_topology_problem` in run.py). Beams that do not meet at all
+  are let through. The missing empty L in the catalogue is still open.
 
 The README's GH file ships an L corner. Exported onto an Empty T joint, the
 Own Fixture's dot is green and the joint draws. In Grasshopper the Model then
