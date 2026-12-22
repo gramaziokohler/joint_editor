@@ -50,6 +50,9 @@ Thumbs.db
 # progress file on disk, so none of this needs to be in history.
 .scratch/
 
+# Claude Code's local settings and worktrees.
+.claude/
+
 .env
 .env.local
 

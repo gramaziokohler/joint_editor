@@ -1,0 +1,47 @@
+# A tag vX.Y.Z publishes that version to the VS Code Marketplace, through the
+# Marketplace's Trusted Publishing (no stored token), and attaches the same
+# .vsix to a GitHub release. To release: bump "version" in
+# extension/package.json, merge, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+name: publish
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write  # the GitHub release
+  id-token: write  # the OIDC token the Marketplace exchanges for a credential
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: The tag is the version in package.json
+        working-directory: extension
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but extension/package.json says $version"
+            exit 1
+          fi
+
+      - name: Build the .vsix
+        working-directory: extension
+        run: |
+          npm ci
+          npm run package -- --out "../joint-editor-$GITHUB_REF_NAME.vsix"
+
+      - name: Publish to the Marketplace
+        working-directory: extension
+        run: npx vsce publish --oidc --packagePath "../joint-editor-$GITHUB_REF_NAME.vsix"
+
+      - name: Release it on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "joint-editor-$GITHUB_REF_NAME.vsix" --verify-tag --title "Joint Editor $GITHUB_REF_NAME" --generate-notes

@@ -1,0 +1,16 @@
+{#- The home page. index.md is the words in the hero; a Knob steps through docs/images/depth-*.png. -#}
+{% extends "main.html" %}
+{% block site_nav %}{% endblock %}
+{% block container %}
+<div class="page">
+  <section class="hero">
+    <div class="say"><a id="__skip" tabindex="-1"></a>{{ page.content }}</div>
+    <img class="shot" id="joint" src="{{ 'images/depth-20.png' | url }}" width="1200" height="760" alt="A T joint pulled apart: main_beam in ochre, and the notch it sits in, cut into the blue cross_beam.">
+    <label class="knob panel"><code>mill_depth</code><input type="range" min="10" max="50" step="10" value="20" data-moves="joint"><output>20 mm</output></label>
+  </section>
+  <section class="ways">
+    <a href="{{ 'walkthrough/no-code-lap/' | url }}"><h2>No-code</h2><p>Build the joint from steps: a plane, a cut, a lap. The editor writes the Python.</p><u>Build a notched T butt</u></a>
+    <a href="{{ 'walkthrough/expert-knob/' | url }}"><h2>Expert</h2><p>Open the same joint as code. Put the cursor on a number and drag it.</p><u>Work on it in Python</u></a>
+  </section>
+</div>
+{% endblock %}

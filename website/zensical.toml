@@ -1,0 +1,61 @@
+[project]
+site_name = "Joint Editor"
+site_description = "A VS Code extension for designing compas_timber joints, from steps or in Python."
+nav = [
+  { "Home" = "index.md" },
+  { "Walkthrough" = [
+    { "No-code" = "walkthrough/no-code-lap.md" },
+    { "Expert" = "walkthrough/expert-knob.md" },
+  ] },
+  { "Install" = "install.md" },
+]
+extra_css = ["stylesheets/tokens.css", "stylesheets/site.css"]
+extra_javascript = ["javascripts/knob.js"]
+
+[project.theme]
+custom_dir = "overrides"
+language = "en"
+font = false  # overrides/main.html loads Recursive with its MONO axis, which this setting can't ask for
+
+[project.theme.palette]
+scheme = "default"
+
+# The No-code walkthrough's Timeline. A lesson gets a `page` once it is written.
+[[project.extra.lessons]]
+title = "Butt plane"
+about = "Where main_beam stops"
+category = "geometry"
+icon = "lucide/square-dashed"
+
+[[project.extra.lessons]]
+title = "Extend main beam"
+about = "Reach the plane"
+category = "beams"
+icon = "lucide/move-right"
+
+[[project.extra.lessons]]
+title = "Cut main beam"
+about = "Trim it flush"
+category = "processing"
+icon = "lucide/scissors"
+
+[[project.extra.lessons]]
+title = "Lap in cross beam"
+about = "Seat it in a notch"
+category = "processing"
+icon = "lucide/rectangle-horizontal"
+page = "walkthrough/no-code-lap/"
+
+[[project.extra.lessons]]
+title = "Try the Fixtures"
+about = "60°, 45°, sloped, thin on thick"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.superfences = {}
+pymdownx.inlinehilite = {}
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.linenums_style = "pymdownx-inline"

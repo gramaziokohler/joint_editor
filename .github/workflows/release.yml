@@ -1,4 +1,5 @@
-# Every merge to main becomes a GitHub release with that commit's .vsix attached.
+# Every merge to main becomes a GitHub pre-release with that commit's .vsix attached,
+# for testing. Marketplace releases are publish.yml's, from a vX.Y.Z tag.
 name: release
 
 on:
@@ -38,4 +39,4 @@ jobs:
           done
           file="joint-editor-$day.$n.vsix"
           mv joint-editor.vsix "$file"
-          gh release create "$day.$n" "$file" --verify-tag --title "Joint Editor $day.$n" --generate-notes
+          gh release create "$day.$n" "$file" --verify-tag --title "Joint Editor $day.$n" --generate-notes --prerelease

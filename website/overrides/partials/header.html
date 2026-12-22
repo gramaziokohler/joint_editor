@@ -1,0 +1,14 @@
+<header class="top" data-md-component="header">
+  <a class="name" href="{{ 'index.html' | url }}">{{ config.site_name }}</a>
+  <nav aria-label="Site">
+    <a href="{{ 'walkthrough/no-code-lap/' | url }}">Walkthrough</a>
+    <a href="{{ 'install/' | url }}">Install</a>
+  </nav>
+  {% if page.meta and page.meta.mode %}
+    <nav class="modes" aria-label="Mode">
+      <a href="{{ 'walkthrough/no-code-lap/' | url }}"{% if page.meta.mode == "no-code" %} aria-current="page"{% endif %}>No-code</a>
+      <a href="{{ 'walkthrough/expert-knob/' | url }}"{% if page.meta.mode == "expert" %} aria-current="page"{% endif %}>Expert</a>
+    </nav>
+  {% endif %}
+  {% include "partials/search.html" %}
+</header>
